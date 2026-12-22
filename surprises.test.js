@@ -75,3 +75,35 @@ test("sleep yawns stretch, settle, recur and cancel on wake or reduced motion", 
   assert.equal(age(false, 42), null);
   assert.equal(age(true, 43), null);
 });
+
+import { Group, Vector3 } from "three";
+import { sculptArm } from "./sculpt.js";
+
+test("elbows and wrists bend the paw while the shoulder stays anchored", () => {
+  for (const side of [-1, 1]) {
+    const arm = sculptArm(new Group(), side);
+    const [, elbow, wrist] = arm.skeleton.bones;
+    const positions = arm.geometry.attributes.position;
+    const point = (i) => new Vector3().fromBufferAttribute(positions, i);
+    const sample = (i) => arm.applyBoneTransform(i, point(i));
+    const nearest = (x, y) => {
+      let best = 0;
+      for (let i = 0; i < positions.count / 2; i++) {
+        const distance = (j) =>
+          Math.hypot(positions.getX(j) - side * x, positions.getY(j) - y);
+        if (distance(i) < distance(best)) best = i;
+      }
+      return best;
+    };
+    const shoulder = nearest(0, 0),
+      paw = nearest(68, -119);
+    elbow.rotation.z = side * 0.55;
+    arm.updateMatrixWorld(true);
+    const bent = sample(paw);
+    assert(bent.distanceTo(point(paw)) > 25);
+    wrist.rotation.z = side * 0.3;
+    arm.updateMatrixWorld(true);
+    assert(sample(paw).distanceTo(bent) > 6);
+    assert(sample(shoulder).distanceTo(point(shoulder)) < 0.001);
+  }
+});

@@ -2,7 +2,7 @@ import { gesture, chooseIdle, sleepYawnClock } from "./idle.js";
 import { pulse } from "./surprises.js";
 import { coatMotion } from "./coat.js";
 import * as T from "three";
-import { skull, torso, limb, sculpt } from "./sculpt.js";
+import { skull, torso, sculptArm, sculpt } from "./sculpt.js";
 
 const masks = {
   feet: "M240 740H790V912H240Z",
@@ -126,7 +126,7 @@ function expressionGeometry(head) {
   head.updateMorphTargets();
 }
 // Register the open palm and closed paw to the same shoulder pivot.
-// Only the texture blends. The joint follows one continuous rotation.
+// The palm texture blends independently of the joint rotations.
 function palmBlend(arm, raised, d) {
   const c = canvas(),
     x = 512 + d * 177;
@@ -153,6 +153,9 @@ function palmBlend(arm, raised, d) {
     vec2 hand = vec2(abs(vMapUv.x*1024.-512.)-177.,436.-vMapUv.y*1024.);
     float shoulderRadius=length((hand-vec2(28.,39.))/vec2(68.,73.));
     coverage*=1.-smoothstep(.94,1.18,shoulderRadius)*(1.-smoothstep(-12.,48.,hand.y));
+    float along=dot(hand,vec2(.53,.848));
+    float cap=length(hand-vec2(.53,.848)*max(43.,along));
+    coverage*=1.-smoothstep(42.,58.,cap)*(1.-smoothstep(30.,90.,along));
     diffuseColor*=vec4(cloth,coverage);
    `,
       );
@@ -201,15 +204,7 @@ export function makeMonster(scene) {
     torso,
     fallback,
   );
-  const arms = [-1, 1].map((d) =>
-    sculpt(
-      rig,
-      d < 0 ? [155, 500, 410, 786] : [615, 500, 869, 786],
-      [512 + d * 177, 588, 40],
-      limb(d),
-      fallback,
-    ),
-  );
+  const arms = [-1, 1].map((d) => sculptArm(rig, d, fallback));
   let hasLegs = false;
 
   const readyAssets = Promise.allSettled([
@@ -549,7 +544,8 @@ export function makeMonster(scene) {
     const brace = moment.brace;
     arms.forEach((arm, i) => {
       const d = i * 2 - 1;
-      const salute = i ? hello * (1.78 + 0.23 * Math.sin(elapsed * 15)) : 0;
+      const salute = i ? hello * 1.78 : 0;
+      const waveBeat = i ? hello * Math.sin(elapsed * 13) : 0;
       const lift =
         (open
           ? 1.5 + trackX * d * 1.25
@@ -564,7 +560,7 @@ export function makeMonster(scene) {
         lean * d * 1.5 +
         stretch * 2.02 +
         salute +
-        tip * (i ? 2.16 : 0.12) -
+        tip * (i ? 2.78 : 0.12) -
         laugh * (0.32 + 0.08 * Math.sin(age * 27));
       const rub = moment.rub;
       const hug = Math.max(
@@ -575,21 +571,54 @@ export function makeMonster(scene) {
       const adjust = i ? 0 : moment.bag;
       const angle =
         T.MathUtils.lerp(lift, -1.26 + 0.12 * Math.sin(time * 7), tuck) -
-        rub * (3.11 + 0.069 * Math.sin(elapsed * 16 + i)) -
-        0.33 * adjust -
+        rub * (3.24 + 0.069 * Math.sin(elapsed * 16 + i)) -
+        0.7 * adjust -
         0.67 * brace;
+      // Share the reach between the shoulder and forearm. Keep the paw
+      // near its original target when touching the eyes, hat or satchel.
+      const [, elbow, wrist] = arm.skeleton.bones;
+      const raised = T.MathUtils.smoothstep(angle, 0, 1.6);
+      const curl =
+        0.48 * raised +
+        0.28 * salute +
+        0.18 * waveBeat -
+        0.31 * stretch -
+        0.56 * rub -
+        0.79 * tuck -
+        0.49 * adjust -
+        0.41 * laugh -
+        0.22 * brace +
+        0.12 * beat;
+      const reach = still ? angle : angle - 0.46 * curl;
       // Critically damped angular spring preserves velocity at pose changes.
       const dt = Math.min(0.1, delta),
         frequency = rub ? 22 : 19;
-      const error = arm.rotation.z - d * angle;
+      const error = arm.rotation.z - d * reach;
       const impulse = (arm.userData.velocity || 0) + frequency * error;
       const decay = Math.exp(-frequency * dt);
       arm.rotation.z = still
-        ? d * angle
-        : d * angle + (error + impulse * dt) * decay;
+        ? d * reach
+        : d * reach + (error + impulse * dt) * decay;
       arm.userData.velocity = still
         ? 0
         : (impulse - frequency * (error + impulse * dt)) * decay;
+      // Let the heavier elbow trail the shoulder and the paw follow last.
+      const drag = Math.tanh((arm.userData.velocity * d) / 5);
+      const bend = d * (curl - 0.38 * drag);
+      const flick =
+        d *
+        (0.39 * waveBeat -
+          0.25 * drag -
+          0.14 * raised +
+          0.15 * tick +
+          0.08 * moment.yawn);
+      elbow.rotation.z = still
+        ? 0
+        : T.MathUtils.damp(elbow.rotation.z, bend, 12, delta);
+      wrist.rotation.z = still
+        ? 0
+        : T.MathUtils.damp(wrist.rotation.z, flick, 9, delta);
+      const extension = d * (arm.rotation.z + 0.46 * elbow.rotation.z);
       arm.position.x = d * 177 + uniforms.shoulder.value[0];
       arm.position.y =
         uniforms.shoulder.value[1] +
@@ -597,21 +626,24 @@ export function makeMonster(scene) {
         303 +
         rise +
         rub * (15 + 9 * Math.sin(elapsed * 14 + i)) +
-        adjust * 13;
-      arm.position.z = 40 + rub * 95 + adjust * 67 + tuck * 90 + brace * 103;
+        adjust * 13 +
+        (i ? 38 * tip : 0);
+      arm.position.z =
+        40 +
+        rub * 95 +
+        adjust * 67 +
+        tuck * 90 +
+        brace * 103 +
+        (i ? 135 * tip : 0);
       arm.scale.set(
         1 + rub * 0.13,
-        1 + tuck * 0.2 + rub * 0.18 + brace * 0.72,
+        1 + tuck * 0.2 + rub * 0.18 + brace * 0.72 + (i ? 0.71 * tip : 0),
         1,
       );
       arm.position.y -= brace * 26 + tuck * 19;
-      arm.userData.blend.value = T.MathUtils.smoothstep(
-        arm.rotation.z * d,
-        0.46,
-        1.46,
-      );
-      follow(arm.rotation, "x", laugh * -0.17 - 0.025);
-      arm.scale.x += stretch * 0.19 + (i ? 0.33 * tip : 0);
+      arm.userData.blend.value = T.MathUtils.smoothstep(extension, 0.46, 1.46);
+      follow(arm.rotation, "x", laugh * -0.17 - 0.025 - 0.13 * raised);
+      arm.scale.x += stretch * 0.19 + (i ? 0.05 * tip : 0);
     });
     return moment.props;
   }
