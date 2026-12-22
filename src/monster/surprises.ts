@@ -18,6 +18,20 @@ export type Burst = (typeof bursts)[number];
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 export const pulse = (t: number, d: number) => (t < 0 || t > d ? 0 : Math.sin((Math.PI * t) / d) ** 2);
 
+// His hat or bag is knocked askew, he notices, then a paw puts it back.
+// knock: how far out of place, reach: the paw, shock: his face.
+const smooth = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+export const fumbleTime = 2.6;
+export function fumble(age: number) {
+  if (age < 0 || age >= fumbleTime) return { knock: 0, reach: 0, shock: 0 };
+  const wobble = 1 + 0.45 * Math.sin(age * 19) * Math.exp(-4.5 * age);
+  return {
+    knock: smooth(age / 0.14) * wobble * (1 - smooth((age - 1.4) / 0.32)) - 0.14 * pulse(age - 1.62, 0.4),
+    reach: smooth((age - 0.6) / 0.55) * (1 - smooth((age - 2.05) / 0.5)),
+    shock: pulse(age, 1),
+  };
+}
+
 // Horizontal and vertical offsets in body lengths. The eyes and paws follow
 // the same trajectory as the note, including the final turn into the mouth.
 export function flight(style: Meal, f: number, side: number): [number, number] {

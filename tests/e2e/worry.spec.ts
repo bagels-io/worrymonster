@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const eaten = async (page: Page) => Number((await page.locator("#count").innerText()).replaceAll(",", ""));
+// textContent, as innerText is empty while the splash still hides the badge.
+const eaten = async (page: Page) => Number.parseInt((await page.locator("#count").textContent())!.replaceAll(",", ""));
 const noSidewaysScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 

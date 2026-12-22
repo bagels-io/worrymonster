@@ -1,5 +1,5 @@
 import { gesture, chooseIdle, sleepYawnClock, type Face, type Gesture } from "./idle";
-import { pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
+import { fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
 import { coatMotion } from "./coat";
 import * as T from "three";
 import { skull, torso, sculptArm, sculpt } from "./sculpt";
@@ -391,6 +391,7 @@ export function makeMonster(scene: T.Scene) {
       meal = "bank",
       burst = "fountain",
       hatTap = -10,
+      bagTap = -10,
       typing = false,
       listening = false,
     }: {
@@ -403,6 +404,7 @@ export function makeMonster(scene: T.Scene) {
       meal?: Meal;
       burst?: Burst;
       hatTap?: number;
+      bagTap?: number;
       typing?: boolean;
       listening?: boolean;
     } = {},
@@ -439,8 +441,11 @@ export function makeMonster(scene: T.Scene) {
         : 0;
     const fly = guest && !still ? guest : null;
     const watch = fly ? Math.min(1, fly.scale) : 0;
-    const manual = still || u >= 0 ? 0 : wave(time - hatTap, 1.1);
-    const quiet = pose === "idle" && u < 0 && !typing && !listening && !still && !intensity && !guest && !manual;
+    const fumbling = !still && u < 0;
+    const hatFix = fumble(fumbling ? time - hatTap : -1),
+      bagFix = fumble(fumbling ? time - bagTap : -1);
+    const fixing = Math.max(hatFix.shock, hatFix.reach, bagFix.shock, bagFix.reach);
+    const quiet = pose === "idle" && u < 0 && !typing && !listening && !still && !intensity && !guest && !fixing;
     if (!quiet || !next) {
       next = t + 4 + Math.random() * 4;
       action = null;
@@ -458,7 +463,11 @@ export function makeMonster(scene: T.Scene) {
     const rise = standing * 109;
     follow(uniforms.swing, "value", moment.bag + 0.18 * beat + 0.16 * tick + 0.28 * wave(u - 1.24, 0.58));
 
-    const tip = manual || (action === "tip" ? wave(elapsed, 1.75) : 0);
+    follow(uniforms.hatKnock, "value", hatFix.knock);
+    follow(uniforms.bagKnock, "value", bagFix.knock);
+    const shock = Math.max(hatFix.shock, bagFix.shock);
+    const doff = action === "tip" ? wave(elapsed, 1.75) : 0;
+    const tip = Math.max(doff, hatFix.reach);
     const stretch = action === "stretch" ? wave(elapsed, 2.65) : 0;
     const curious = action === "curious" ? wave(elapsed, 2.1) : 0;
     const hello = action === "wave" ? wave(elapsed, 2.4) : 0;
@@ -471,7 +480,7 @@ export function makeMonster(scene: T.Scene) {
     head.material =
       faces[
         (moment.face === "yawn" && !faces.yawn ? "laugh" : moment.face) ??
-          (laugh > 0.14 ? (flaps > 0.4 ? "open" : "laugh") : blink ? "sleep" : pose)
+          (laugh > 0.14 ? (flaps > 0.4 ? "open" : "laugh") : shock > 0.25 ? "burp" : blink ? "sleep" : pose)
       ] ?? fallback;
     uniforms.clockFur.value = t;
     uniforms.wind.value = still
@@ -480,14 +489,26 @@ export function makeMonster(scene: T.Scene) {
     uniforms.twitch.value = still
       ? 0
       : moment.ear + tick + beat * 0.52 + wave(t % 6.2, 0.32) - 0.58 * wave((t % 6.2) - 0.24, 0.3) + 0.5 * hello;
-    uniforms.tip.value = moment.hat + tip + beat * 0.14 + tick * 0.2 + hiccups * 0.7 + hiccup * 0.4;
+    uniforms.tip.value = moment.hat + doff + beat * 0.14 + tick * 0.2 + hiccups * 0.7 + hiccup * 0.4;
     uniforms.belly.value = gulp + tick * 0.32 + hiccup + moment.yawn * 0.5;
     const gaze = uniforms.glance.value;
-    follow(gaze, 0, still ? 0 : fly ? fly.x * 10 : open ? 12 * trackX : x * 8);
+    follow(
+      gaze,
+      0,
+      still ? 0 : fly ? fly.x * 10 : open ? 12 * trackX : x * 8 * (1 - fixing) + 7 * hatFix.reach - 10 * bagFix.reach,
+    );
     follow(
       gaze,
       1,
-      still ? 0 : fly ? (fly.y - 0.65) * 10 : open ? trackY * 12 : focus || (u >= 0 && u < 1) ? -4 : -y * 7,
+      still
+        ? 0
+        : fly
+          ? (fly.y - 0.65) * 10
+          : open
+            ? trackY * 12
+            : focus || (u >= 0 && u < 1)
+              ? -4
+              : -y * 7 * (1 - fixing) + 8 * hatFix.reach - 8 * bagFix.reach,
     );
     follow(
       aim,
@@ -502,6 +523,8 @@ export function makeMonster(scene: T.Scene) {
         (fly ? -0.25 * fly.x * watch : 0) +
         curious * 0.19 -
         tip * 0.12 +
+        0.1 * bagFix.reach -
+        0.05 * hatFix.shock +
         (focus && !still ? 0.075 : 0),
     );
     follow(
@@ -520,7 +543,15 @@ export function makeMonster(scene: T.Scene) {
             ? -0.12
             : moment.nod +
               beat * 0.092 +
-              (still ? 0 : y * 0.095 - stretch * 0.14 + tip * 0.08 + (focus ? 0.07 : 0) - laugh * 0.1),
+              (still
+                ? 0
+                : y * 0.095 -
+                  stretch * 0.14 +
+                  tip * 0.08 +
+                  0.13 * bagFix.reach -
+                  0.07 * shock +
+                  (focus ? 0.07 : 0) -
+                  laugh * 0.1),
     );
     follow(
       neck.position,
@@ -585,7 +616,7 @@ export function makeMonster(scene: T.Scene) {
       const rub = moment.rub;
       const hug = Math.max(tickle === "sway" ? intensity : 0, i ? contented : 0);
       const tuck = T.MathUtils.smoothstep(hug, 0.06, 0.72);
-      const adjust = i ? 0 : moment.bag;
+      const adjust = i ? 0 : Math.max(moment.bag, bagFix.reach);
       const angle =
         T.MathUtils.lerp(lift, -1.26 + 0.12 * Math.sin(time * 7), tuck) -
         rub * (3.24 + 0.069 * Math.sin(elapsed * 16 + i)) -
@@ -630,8 +661,8 @@ export function makeMonster(scene: T.Scene) {
         rise +
         rub * (15 + 9 * Math.sin(elapsed * 14 + i)) +
         adjust * 13 +
-        (i ? 38 * tip : 0);
-      arm.position.z = 40 + rub * 95 + adjust * 67 + tuck * 90 + brace * 103 + (i ? 135 * tip : 0);
+        (i ? 38 * tip + 22 * hatFix.reach : 14 * bagFix.reach * (1 - bagFix.knock));
+      arm.position.z = 40 + rub * 95 + adjust * 67 + tuck * 90 + brace * 103 + (i ? 135 * tip : 75 * bagFix.reach);
       arm.renderOrder = arm.position.z > 90 ? 4 : 2;
       arm.scale.set(1 + rub * 0.13, 1 + tuck * 0.2 + rub * 0.18 + brace * 0.72 + (i ? 0.71 * tip : 0), 1);
       arm.position.y -= brace * 26 + tuck * 19;

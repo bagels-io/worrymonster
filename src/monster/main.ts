@@ -237,6 +237,7 @@ function wake() {
 }
 $("#wake").onclick = wake;
 let hatTap = -10,
+  bagTap = -10,
   typed = -10;
 input.addEventListener("input", () => {
   typed = performance.now() / 1000;
@@ -246,7 +247,7 @@ pet.onclick = (event) => {
   if (state === "sleep") return wake();
   if (listening || danger(input.value)) return;
   const now = performance.now() / 1000;
-  if (now - Math.max(jig, hatTap) < 0.42) return;
+  if (now - Math.max(jig, hatTap, bagTap) < 0.42) return;
   const r = pet.getBoundingClientRect();
   side = event.detail ? (event.clientX < r.left + r.width / 2 ? -1 : 1) : Math.random() < 0.5 ? -1 : 1;
   bonusTime = now;
@@ -262,8 +263,17 @@ pet.onclick = (event) => {
     play("sparkle");
     return;
   }
+  if (
+    event.detail &&
+    Math.abs(event.clientY - r.top - r.height * 0.73) < r.height * 0.1 &&
+    Math.abs(event.clientX - r.left - r.width * 0.25) < r.width * 0.1
+  ) {
+    bagTap = now;
+    jig = -10;
+    play("crumple");
+    return;
+  }
   jig = now;
-  hatTap = -10;
   tickle = pickTickle();
   play("giggle", { squeak: 1.16, sway: 0.91, hiccups: 1.06, flap: 1.12, shy: 0.96 }[tickle]);
   if (tickle === "shy" && !bonus) bonus = "hearts";
@@ -287,7 +297,7 @@ let events: [number, Sound][] = [],
 $("#feed").onclick = () => {
   cancelVoice();
   bonus = null;
-  jig = hatTap = -10;
+  jig = hatTap = bagTap = -10;
   const text = input.value.trim();
   if (!text) return input.focus();
   input.value = "";
@@ -365,7 +375,7 @@ function finish() {
   homeTimer = setTimeout(
     () => {
       if (state === "happy") {
-        hatTap = jig = -10;
+        hatTap = bagTap = jig = -10;
         bonus = null;
         show("idle");
       }
@@ -488,6 +498,7 @@ function drawFrame(ms: number) {
     meal,
     burst,
     hatTap,
+    bagTap,
     typing: typed > jig && t - typed < 1.6,
     listening,
   });
