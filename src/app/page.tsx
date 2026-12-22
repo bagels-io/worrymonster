@@ -80,7 +80,6 @@ export default function Home() {
         </section>
         <section id="done" hidden>
           <p />
-          <button id="again">Feed him another</button>
         </section>
         <section id="safe" role="alert" hidden>
           This one&apos;s too important for a monster. Please talk to a real person,

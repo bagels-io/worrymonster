@@ -1,7 +1,7 @@
 import * as T from "three";
 import data from "./rig.json";
-import { BEND, elbowAt, REST, SHOULDER } from "./arm";
 import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
+import { BOW, ELBOW, marks, REST, SHOULDER } from "./arm";
 
 // The character is a stack of soft-edged layers cut from the reference art
 // (see art/build.py). Every vertex keeps its art coordinate, so bending the
@@ -27,6 +27,7 @@ const depths: Record<Layer, Depth> = {
 };
 
 const place = /* glsl */ `
+#define ELBOW ${ELBOW.toFixed(3)}
 uniform vec3 pivot, move, turn;
 uniform vec2 stretch;
 vec2 spin(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
@@ -44,8 +45,17 @@ uniform vec2 jiggle;
 #endif
 #ifdef LIMB
 uniform vec3 axis;
-uniform float curl;
-#define BEND ${BEND.toFixed(3)}
+uniform vec2 reach, joint;
+uniform vec4 marks;
+uniform float curl, wrist, hinge, bow, cut;
+float bent = 0.;
+// Carry on along an arc: p and a are where we are and the way we face.
+void arc(inout vec2 p, inout float a, inout float left, float len, float turned) {
+  float t = min(left, len), b = a + turned * t / len;
+  p += abs(b - a) < 1e-4 ? t * vec2(cos(a), sin(a)) : t * vec2(sin(b) - sin(a), cos(a) - cos(b)) / (b - a);
+  a = b;
+  left -= t;
+}
 #endif
 #ifdef LEG
 uniform vec2 toes;
@@ -89,23 +99,41 @@ vec3 place(vec2 q, float z) {
 #endif
   vec3 v = vec3(q.x - pivot.x, pivot.y - q.y, z - pivot.z);
 #ifdef LIMB
-  // Lengthen along the arm, widen across it, then bend along an arc below the
-  // shoulder so the paw keeps its shape.
-  float reach = axis.z * stretch.y, start = BEND * reach, arc = reach - start;
+  // Lengthen each bone, then bend softly at the elbow and the wrist, as arm.ts
+  // does. The paw keeps its shape.
   vec2 across = vec2(-axis.y, axis.x);
-  float s1 = dot(v.xy, axis.xy) * stretch.y, off = dot(v.xy, across) * stretch.x;
-  vec2 mid = vec2(s1, off);
-  if (s1 > start) {
-    float k = (abs(curl) < .002 ? .002 : curl) / arc;
-    float t1 = min(s1 - start, arc), past = s1 - start - t1, a1 = k * t1;
-    if (off * k > .8) off = .8 / k;
-    mid = vec2(start + sin(a1) / k, (1. - cos(a1)) / k) + past * vec2(cos(a1), sin(a1));
-    mid += off * vec2(-sin(a1), cos(a1));
-  }
-#ifdef FORE
-  // Folded over, the outside of the arm becomes the top, so the light stays right.
-  mid.y = -mid.y;
+  float s = dot(v.xy, axis.xy), off = dot(v.xy, across) * stretch.x, e = ELBOW * axis.z;
+#ifdef FLIP
+  off = 2. * bow * clamp((axis.z - s) / (axis.z - e), 0., 1.6) - off;
 #endif
+  // The round end of each piece, past the elbow, stretches with its own bone.
+  float bone = s < e ? reach.x : reach.y;
+  if (cut > .5) {
+#ifdef FORE
+    bone = reach.y;
+#else
+    bone = reach.x;
+#endif
+  }
+  s = e * reach.x + min(s - e, axis.z - e) * bone + max(0., s - axis.z) * (1. + (bone - 1.) * .3);
+  vec2 mid = vec2(min(s, marks.x), 0.);
+  float a = 0., left = s - mid.x, k = 0.;
+  if (left > 0.) {
+    if (s < marks.y) k = curl / (marks.y - marks.x);
+    else if (s > marks.z && s < marks.w) k = wrist / (marks.w - marks.z);
+    arc(mid, a, left, marks.y - marks.x, curl);
+    arc(mid, a, left, marks.z - marks.y, 0.);
+    arc(mid, a, left, marks.w - marks.z, wrist);
+    mid += left * vec2(cos(a), sin(a));
+  }
+  if (off * k > .8) off = .8 / k;
+  mid += off * vec2(-sin(a), cos(a));
+#ifdef FORE
+  // Beyond what is soft, the forearm turns about the elbow.
+  mid = joint + spin(mid - joint, hinge);
+  a += hinge;
+#endif
+  bent = a;
   v.xy = mid.x * axis.xy + mid.y * across;
 #else
   v.xy *= stretch;
@@ -119,9 +147,12 @@ vec3 place(vec2 q, float z) {
 }
 vec3 face(vec2 slope) {
   vec3 n = normalize(vec3(-slope, 1.));
-#ifdef FORE
+#ifdef LIMB
+#ifdef FLIP
   vec2 across = vec2(-axis.y, axis.x);
   n.xy -= 2. * dot(n.xy, across) * across;
+#endif
+  n.xy = spin(n.xy, bent);
 #endif
   float c = cos(turn.x), t = sin(turn.x);
   n.yz = vec2(c * n.y - t * n.z, t * n.y + c * n.z);
@@ -133,7 +164,9 @@ vec3 face(vec2 slope) {
 
 // The same bend as it was a frame ago, to know how far each point has moved since.
 const bends =
-  "pivot move turn stretch brow puff ears drop chewX cheek hat sway breath belly jiggle axis curl toes".split(" ");
+  "pivot move turn stretch brow puff ears drop chewX cheek hat sway breath belly jiggle axis curl reach joint marks wrist hinge bow cut toes".split(
+    " ",
+  );
 const placed =
   place +
   "\nuniform mat4 wasView;" +
@@ -142,19 +175,19 @@ const placed =
     .slice(0, place.indexOf("vec3 face("))
     .replace(/vec2 spin.*\n/, "")
     .replace("vec3 place(", "vec3 wasPlace(")
-    .replace(new RegExp(`\\b(${bends.join("|")})\\b`, "g"), "was_$1");
+    .replace(new RegExp(`\\b(${bends.join("|")}|arc|bent)\\b`, "g"), "was_$1");
 
-// A folded arm is drawn as two pieces that overlap in a round elbow.
+// An arm is drawn as two pieces that overlap in a round elbow, so the forearm
+// can pass in front of his face while the upper arm stays behind his cheek.
 const joint = /* glsl */ `
 uniform vec2 elbow;
-uniform float cut;
 float kept(vec2 p) {
   vec2 v = vec2(p.x - elbow.x, elbow.y - p.y);
   float s = dot(v, axis.xy), off = dot(v, vec2(-axis.y, axis.x));
 #ifdef FORE
   s = -s;
 #endif
-  return 1. - cut * smoothstep(44., 58., length(vec2(max(0., s), off * smoothstep(-4., 14., s))));
+  return 1. - cut * smoothstep(44., 58., length(vec2(max(0., s), .7 * off * smoothstep(-4., 14., s))));
 }`;
 
 const layerVertex = /* glsl */ `
@@ -181,7 +214,7 @@ varying vec2 art;
 varying vec3 normalW, at;
 #ifdef PALM
 uniform vec4 palmBox, palmFrame;
-uniform float palm;
+uniform float palm, cut;
 uniform vec3 axis;
 ${joint}
 #endif
@@ -421,11 +454,14 @@ vec4 pick(vec4 b, vec4 f, vec2 p) {
 void main() {
   float s = position.y, seed = bulge.w;
   vec2 dir = vec2(cos(root.z), sin(root.z));
-#ifdef FORE
+#ifdef PALM
   // The coat turns the corner with the elbow.
   vec2 away = root.xy - elbow;
-  float behind = -dot(vec2(away.x, -away.y), axis.xy);
-  dir = normalize(mix(dir, normalize(away + 1e-3), smoothstep(-30., 26., behind)));
+  float behind = dot(vec2(away.x, -away.y), axis.xy);
+#ifdef FORE
+  behind = -behind;
+#endif
+  dir = normalize(mix(dir, normalize(away + 1e-3), cut * smoothstep(.4, 1.4, abs(hinge)) * smoothstep(-30., 26., behind)));
 #endif
   float len = root.w;
   float beat = time * (1.5 + seed * .9) + root.x * .017 + root.y * .011;
@@ -633,25 +669,36 @@ export function makeRig() {
     chin: v3(0, 330, 0),
     seated: f1(1),
   };
+  // The elbow as drawn, on the sheet.
   const elbow = (i: number): [number, number] => {
-    const [x, y] = elbowAt(i);
-    return [SHOULDER[i][0] + x, SHOULDER[i][1] - y];
+    const [ax, ay, length] = REST[i],
+      s = length * ELBOW;
+    return [SHOULDER[i][0] + ax * s - ay * BOW[i], SHOULDER[i][1] - ay * s - ax * BOW[i]];
   };
-  const limb = (i: number) => ({
+  const limb = (i: number, cut = 0) => ({
     ...bone(SHOULDER[i][0], SHOULDER[i][1], 40),
     axis: v3(REST[i][0], REST[i][1], REST[i][2]),
+    reach: v2(1, 1),
+    joint: v2(),
+    marks: v4(marks(i, 1, 1)),
     curl: f1(),
+    wrist: f1(),
+    bow: f1(BOW[i]),
+    hinge: f1(),
     palm: f1(),
     palmBox: v4(data.layers[i ? "palmR" : "palmL"].at),
     palmFrame: v4([...data.layers[i ? "palmR" : "palmL"].from.slice(0, 2), 0, 0]),
     drag: v2(),
     fade: f1(1),
     elbow: v2(...elbow(i)),
-    cut: f1(),
+    cut: f1(cut),
   });
-  const forearm = (i: number) => ({ ...limb(i), ...bone(...elbow(i), 90) });
-  const arms = [limb(0), limb(1)],
-    fores = [forearm(0), forearm(1)],
+  // Both pieces of an arm share every number, so they can never come apart.
+  const arms = [limb(0, 1), limb(1, 1)],
+    // The same forearm turned over, thumb up, for when it is folded across him.
+    // It fades in over the other, which then goes.
+    over = arms.map((arm) => ({ ...arm, fade: f1() })),
+    under = arms.map((arm) => ({ ...arm, fade: f1(1) })),
     stands = [limb(0), limb(1)];
   const leg = (i: number) => ({
     ...bone(i ? 648 : 380, 891, 130),
@@ -665,13 +712,13 @@ export function makeRig() {
 
   const meshes: Record<string, T.Mesh[]> = {},
     coats: ((bin: Uint16Array) => void)[] = [];
-  type Look = { order: number; fur?: boolean; step?: number };
+  type Look = { order: number; fur?: boolean; step?: number; keep?: (x: number, y: number) => boolean };
   function add(
     name: string,
     source: Layer,
     uniforms: Record<string, T.IUniform>,
     defines: string[],
-    { order, fur = false, step = 6 }: Look,
+    { order, fur = false, step = 6, keep }: Look,
   ) {
     const depth = depths[source];
     const all = {
@@ -708,7 +755,9 @@ export function makeRig() {
       );
       const [start, count] = data.fur[source as keyof typeof data.fur];
       coats.push((bin) => {
-        coat.geometry = furGeometry(bin.subarray(start * 5, (start + count) * 5), depth);
+        let strands = bin.subarray(start * 5, (start + count) * 5);
+        if (keep) strands = strands.filter((_, n) => keep(strands[n - (n % 5)] / 32, strands[n - (n % 5) + 1] / 32));
+        coat.geometry = furGeometry(strands, depth);
       });
       parts.push(coat);
     }
@@ -725,8 +774,17 @@ export function makeRig() {
   add("body", "body", body, ["BODY"], { order: 12, fur: true });
   feet.forEach((name, i) => add(name, name, legs[i], ["LEG"], { order: 14, fur: true, step: 8 }));
   add("bag", "bag", bag, ["BAG"], { order: 16, step: 20 });
-  paws.forEach((name, i) => add(name, name, arms[i], ["LIMB", "PALM"], { order: 18, fur: true }));
-  paws.forEach((name, i) => add("fore" + i, name, fores[i], ["LIMB", "PALM", "FORE"], { order: 19, fur: true }));
+  // Each piece only grows the strands on its own side of the elbow, and a little past it.
+  const near = (i: number, side: number) => (x: number, y: number) => {
+    const [ex, ey] = elbow(i);
+    return side * ((x - ex) * REST[i][0] - (y - ey) * REST[i][1]) < 60;
+  };
+  paws.forEach((name, i) => add(name, name, arms[i], ["LIMB", "PALM"], { order: 18, fur: true, keep: near(i, 1) }));
+  paws.forEach((name, i) => {
+    const look = { order: 19, fur: true, keep: near(i, -1) };
+    add("fore" + i, name, under[i], ["LIMB", "PALM", "FORE"], look);
+    add("over" + i, name, over[i], ["LIMB", "PALM", "FORE", "FLIP"], look);
+  });
   add("head", "head", face, ["HEAD"], { order: 20, fur: true, step: 5 });
   add("hat", "hat", hat, ["HAT"], { order: 22, step: 10 });
 
@@ -809,7 +867,8 @@ export function makeRig() {
     hat: hat.hat.value,
     body,
     arms,
-    fores,
+    over,
+    under,
     stands,
     legs,
     bag,
