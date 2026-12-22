@@ -396,7 +396,9 @@ void main() {
   vec4 c = pick(box, frame, root.xy + tip * .35);
 #ifdef PALM
   vec4 c2 = pick(palmBox, palmFrame, root.xy + tip * .35);
-  c = mix(c, c2, palm);
+  c.a *= 1. - smoothstep(.55, .95, palm);
+  c2.a *= smoothstep(.05, .45, palm);
+  c = vec4(mix(c.rgb * c.a, c2.rgb * c2.a, palm) / max(.004, mix(c.a, c2.a, palm)), max(c.a, c2.a));
 #endif
   vec3 n = face(bulge.yz + dir * vec2(-.18, .18) * s);
   float shine = .80 + .40 * fract(seed * 13.7) + .16 * s;

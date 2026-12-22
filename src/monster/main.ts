@@ -327,6 +327,25 @@ const paperMaterial = new T.MeshStandardMaterial({
   vertexColors: true,
   side: T.DoubleSide,
 });
+// The shape of the crumpled note: flat facets, cut across by a few deep creases.
+function scrunchUp(rest: Float32Array) {
+  const facing = () => new T.Vector3().randomDirection();
+  const facets = Array.from({ length: 34 }, () => ({ n: facing(), d: 0.41 + Math.random() * 0.07 })),
+    creases = Array.from({ length: 9 }, () => ({ n: facing(), d: Math.random() * 0.9 - 0.45, along: facing() }));
+  const ball: number[] = [],
+    v = new T.Vector3();
+  for (let i = 0; i < rest.length; i += 3) {
+    const round = rest[i] * 2 * Math.PI,
+      up = rest[i + 1] * Math.PI;
+    v.set(Math.sin(round) * Math.cos(up), Math.sin(up), Math.cos(round) * Math.cos(up));
+    let r = 0.54;
+    for (const { n, d } of facets) r = Math.min(r, d / Math.max(0.01, v.dot(n)));
+    for (const { n, d, along } of creases)
+      r -= 0.085 * Math.max(0, 1 - Math.abs(v.dot(n) - d) / 0.13) * clamp(0.5 + 1.4 * v.dot(along));
+    ball.push(v.x * r, v.y * r, v.z * r);
+  }
+  return ball;
+}
 let events: [number, Sound][] = [],
   origin = 0;
 $("#feed").onclick = () => {
@@ -343,7 +362,7 @@ $("#feed").onclick = () => {
   }
   const r = $("#note").getBoundingClientRect();
   origin = H / 2 - r.y - r.height / 2;
-  const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 32, 32), paperMaterial);
+  const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 44, 44), paperMaterial);
   paperMaterial.map = texture(840, 300, (c) => {
     c.fillStyle = "#fff9e9";
     c.fillRect(0, 0, 840, 300);
@@ -362,12 +381,7 @@ $("#feed").onclick = () => {
   const a = mesh.geometry.attributes.position;
   mesh.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(a.count * 3).fill(1), 3));
   const rest = Float32Array.from(a.array);
-  const ball = Array.from(rest, (_, i) => {
-    const j = i - (i % 3),
-      u = rest[j] * 6.28,
-      v = rest[j + 1] * 3.14;
-    return (0.44 + Math.random() * 0.12) * [Math.sin(u) * Math.cos(v), Math.sin(v), Math.cos(u) * Math.cos(v)][i % 3];
-  });
+  const ball = scrunchUp(rest);
   paper = { mesh, rest, ball, noteHeight: r.height };
   meal = pickMeal();
   burst = pickBurst();
@@ -580,14 +594,14 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
   const fold = Math.sin(k * Math.PI);
   const a = mesh.geometry.attributes.position;
   const w = W * 0.94 * (1 - 0.27 * lift),
-    diameter = Math.min(78, size * 0.25);
+    diameter = Math.min(72, size * 0.23);
   for (let i = 0; i < a.count; i++) {
     const j = i * 3,
       x = rest[j],
       y = rest[j + 1];
     const gather = smooth((k - 0.12 + 0.24 * Math.abs(x)) / 0.88);
     const radius = Math.hypot(ball[j], ball[j + 1], ball[j + 2]);
-    const shade = 1 - gather * Math.max(0, 0.56 - radius) * 4;
+    const shade = 1 - gather * clamp((0.45 - radius) * 4.5, 0, 0.5);
     mesh.geometry.attributes.color.setXYZ(i, shade, shade, shade + 0.07 * gather);
     const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
     // The free corners lag and curl as the sheet is picked up.

@@ -806,7 +806,7 @@ export function makeMonster(scene: T.Scene) {
       arm.stretch.value.set(1 + (far - 1) * 0.55, far);
       arm.turn.value.set(0, 0, d * angle.x - s.sway.x * 0.0009);
       arm.curl.value = d * bent * 1.35;
-      arm.palm.value = smooth(angle.x, 0.75, 1.35) * (1 - tipping);
+      arm.palm.value = smooth(angle.x, 0.6, 1.05) * (1 - tipping);
       arm.drag.value.set(s.dragX.x * 0.7 - 0.03 * d * V(moving), s.dragY.x * 0.7);
       rig.order(moving, angle.x > 1.2 && !fold ? 24 : 18);
       const [handX, handY] = wrist(i, arm.turn.value.z, arm.curl.value, far);
