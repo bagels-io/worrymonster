@@ -1,4 +1,4 @@
-import { gesture, chooseIdle } from "./idle.js";
+import { gesture, chooseIdle, sleepYawnClock } from "./idle.js";
 import { pulse } from "./surprises.js";
 import { coatMotion } from "./coat.js";
 import * as T from "three";
@@ -291,6 +291,7 @@ export function makeMonster(scene) {
   let replyStart = -10,
     previousPose;
   const pickIdle = chooseIdle();
+  const sleepYawn = sleepYawnClock();
   let last = 0,
     next = 0,
     action = -1,
@@ -373,7 +374,9 @@ export function makeMonster(scene) {
       next = t + 7 + Math.random() * 7;
     }
     const elapsed = t - began;
-    const moment = gesture(action, elapsed);
+    const yawnAge = sleepYawn(sleep && !still, t);
+    const moment =
+      yawnAge === null ? gesture(action, elapsed) : gesture("yawn", yawnAge);
     uniforms.toes.value = moment.toes;
     follow(uniforms.standing, "value", hasLegs ? moment.stand : 0);
     const standing = (root.userData.standing = uniforms.standing.value);
@@ -436,7 +439,7 @@ export function makeMonster(scene) {
       tick * 0.2 +
       hiccups * 0.7 +
       hiccup * 0.4;
-    uniforms.belly.value = gulp + tick * 0.32 + hiccup;
+    uniforms.belly.value = gulp + tick * 0.32 + hiccup + moment.yawn * 0.5;
     const gaze = uniforms.glance.value;
     follow(gaze, 0, still ? 0 : fly ? fly.x * 10 : open ? 12 * trackX : x * 8);
     follow(
@@ -455,7 +458,7 @@ export function makeMonster(scene) {
     follow(
       aim,
       "z",
-      (sleep ? -0.165 : happy ? 0.075 : 0) +
+      (sleep ? -0.165 + 0.14 * moment.yawn : happy ? 0.075 : 0) +
         moment.tilt +
         0.019 * Math.sin(t * 1.7) +
         tick * 0.07 +
@@ -481,7 +484,7 @@ export function makeMonster(scene) {
       aim,
       "x",
       sleep
-        ? 0.05
+        ? 0.05 + moment.nod
         : open
           ? -0.07
           : burp
@@ -535,7 +538,7 @@ export function makeMonster(scene) {
             ? 0.35
             : happy
               ? 0.14 + 0.1 * Math.sin(t * 14)
-              : laugh * 0.5,
+              : laugh * 0.5 + moment.yawn * 0.65,
     );
     follow(
       head.morphTargetInfluences,
