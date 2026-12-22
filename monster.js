@@ -54,7 +54,17 @@ function material(src, mask) {
   tex.anisotropy = 4;
   return new T.MeshLambertMaterial({ map: tex, alphaTest: 0.38 });
 }
-function face(base, feature, eyes, mouth, narrow = false) {
+// The burp photo has a paw against the left cheek. Reflect the clear
+// fur up to the lip so the entire sleeping smile can be replaced.
+function burpMuzzle(source) {
+  const c = canvas();
+  c.drawImage(source, 0, 0);
+  c.translate(1030, 0);
+  c.scale(-1, 1);
+  c.drawImage(source, 547, 458, 110, 130, 547, 458, 110, 130);
+  return c.canvas;
+}
+function face(base, feature, eyes, mouth) {
   const c = canvas();
   c.drawImage(base, 0, 0);
   const patch = canvas();
@@ -68,7 +78,7 @@ function face(base, feature, eyes, mouth, narrow = false) {
     }
   if (mouth) {
     patch.moveTo(626, 526);
-    patch.ellipse(516, 526, narrow ? 39 : 110, narrow ? 34 : 52, 0, 0, 7);
+    patch.ellipse(516, 526, 110, 52, 0, 0, 7);
   }
   patch.fill();
   patch.filter = "none";
@@ -201,39 +211,48 @@ export function makeMonster(scene) {
     ),
   );
   let hasLegs = false;
-  const legs = load("turnaround.jpg").catch(() => null);
+
+  const readyAssets = Promise.allSettled([
+    ...["idle", "chew", "open", "burp"].map(load),
+    load("turnaround.jpg"),
+    load("gestures.jpg"),
+  ]);
   const faces = {};
   const { apply, uniforms } = coatMotion();
   rig.visible = false;
-  Promise.all(["idle", "chew", "open", "burp"].map(load))
-    .then(([base, chew, open, burp]) => {
+  const ready = readyAssets
+    .then((results) => {
+      const [base, chew, open, burp, legs, gestures] = results.map(
+        (result) => result.value,
+      );
+      if (!base || !open) throw new Error("Missing character art");
       body.material = material(open, "torso");
       // Row two, column four has a round yawn distinct from the laugh.
-      load("gestures.jpg")
-        .then((sheet) => {
-          const patch = canvas();
-          patch.drawImage(sheet, 858, 350, 76, 53, 396, 446, 240, 167);
-          faces.yawn = material(face(base, patch.canvas, false, true), "head");
-          apply(faces.yawn, "head");
-        })
-        .catch(() => {});
+      if (gestures) {
+        const sheet = gestures;
+        const patch = canvas();
+        patch.drawImage(sheet, 858, 350, 76, 53, 396, 446, 240, 167);
+        faces.yawn = material(face(base, patch.canvas, false, true), "head");
+      }
       arms[0].material = material(base, "left");
       arms[1].material = material(base, "right");
       faces.sleep = material(base, "head");
-      faces.chew = material(chew, "head");
+      faces.chew = chew ? material(chew, "head") : faces.sleep;
 
       faces.open = material(face(base, open, true, true), "head");
       faces.laugh = material(face(base, open, false, true), "head");
       faces.happy = faces.open;
       faces.idle = material(face(base, open, true, false), "head");
-      faces.burp = material(
-        face(face(base, open, true, false), burp, false, true, true),
-        "head",
-      );
+      faces.burp = !burp
+        ? faces.open
+        : material(
+            face(face(base, open, true, false), burpMuzzle(burp), false, true),
+            "head",
+          );
       for (const m of new Set(Object.values(faces))) apply(m, "head");
       apply(body.material, "torso");
-      legs.then((sheet) => {
-        if (!sheet) return;
+      if (legs) {
+        const sheet = legs;
         const pads = standingTexture(sheet);
         hasLegs = true;
         const coat = body.material.onBeforeCompile;
@@ -256,7 +275,7 @@ export function makeMonster(scene) {
         };
         body.material.customProgramCacheKey = () => "torso-standing";
         body.material.needsUpdate = true;
-      });
+      }
       arms.forEach((arm, i) => {
         apply(arm.material, "arm");
         palmBlend(arm, material(open, i ? "upRight" : "upLeft"), i ? 1 : -1);
@@ -593,5 +612,5 @@ export function makeMonster(scene) {
     });
     return moment.props;
   }
-  return { root, animate };
+  return { root, animate, ready };
 }
