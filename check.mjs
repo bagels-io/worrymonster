@@ -24,6 +24,10 @@ for (const { gate } of held) {
   gate.resolve();
 }
 await p.waitForSelector("#wake");
+await p.waitForSelector("#badge:not([data-waiting])");
+const eaten = async () =>
+  Number((await p.locator("#count").innerText()).replaceAll(",", ""));
+const before = await eaten();
 assert(!(await p.isVisible("#loading")));
 await p.screenshot({ path: "/tmp/sleep.jpg" });
 await p.click("#wake");
@@ -37,7 +41,7 @@ await p.click("#feed");
 await p.waitForSelector("#again", { timeout: 20000 });
 await p.waitForTimeout(800);
 await p.screenshot({ path: "/tmp/happy.jpg" });
-assert.equal(await p.locator("#count").innerText(), "1");
+assert.equal(await eaten(), before + 1);
 await p.setViewportSize({ width: 1366, height: 768 });
 await p.emulateMedia({ reducedMotion: "reduce" });
 await p.route("**/chew.png", (r) => r.abort());
