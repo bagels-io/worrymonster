@@ -59,25 +59,22 @@ const ctx = new AudioContext(),
   buffers = {};
 gain.connect(ctx.destination);
 const voice = (i) => "reply-" + String(i + 1).padStart(2, "0");
-for (const name of [
-  "crumple",
-  "gulp",
-  "chew",
-  "burp",
-  "giggle",
-  "sparkle",
-  "music",
-  ...replies.map((_, i) => voice(i)),
-]) {
-  fetch("/audio/" + name + ".mp3")
-    .then((r) => r.arrayBuffer())
-    .then((b) => ctx.decodeAudioData(b))
-    .then((b) => {
-      buffers[name] = b;
-      if (name === "music") play(name);
-    })
-    .catch(() => {});
-}
+const audioReady = Promise.allSettled(
+  [
+    "crumple",
+    "gulp",
+    "chew",
+    "burp",
+    "giggle",
+    "sparkle",
+    "music",
+    ...replies.map((_, i) => voice(i)),
+  ].map(async (name) => {
+    const response = await fetch("/audio/" + name + ".mp3");
+    if (response.ok)
+      buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
+  }),
+);
 let music;
 // Queue the loop immediately. Some browsers suspend the context until a gesture.
 function unlockAudio() {
@@ -153,7 +150,7 @@ function plane(map, z, segments = 1) {
   return m;
 }
 import { makeMonster } from "./monster.js";
-const { root: monster, animate } = makeMonster(scene);
+const { root: monster, animate, ready: monsterReady } = makeMonster(scene);
 const bg = plane(
   texture(1, 1, (c) => {
     c.fillStyle = "#26365c";
@@ -302,6 +299,7 @@ $("#feed").onclick = () => {
     3,
     32,
   );
+  paper.noteHeight = r.height;
   const stock = paper.material;
   paper.material = new T.MeshStandardMaterial({
     map: stock.map,
@@ -434,7 +432,7 @@ const extras = Array.from({ length: 8 }, (_, i) =>
 );
 let base = 0,
   size = 0;
-renderer.setAnimationLoop((ms) => {
+function drawFrame(ms) {
   const still = reduced.matches,
     t = ms / 1000,
     u = state === "eat" ? t - start : -1;
@@ -536,13 +534,20 @@ renderer.setAnimationLoop((ms) => {
     base +
     (base - cam.position.y) * (-soleDepth / cam.position.z) -
     size * 0.013;
-  shadow.position.y = base + size * 0.044;
-  shadow.scale.set(size * (1.04 - 0.2 * standing), size * 0.156, 1);
+  const depthOffset = -0.37 * size;
+  const spread = 1 - depthOffset / cam.position.z;
+  shadow.position.z = depthOffset;
+  shadow.position.y = (base + size * 0.023) * spread;
+  shadow.scale.set(
+    size * (1.04 - 0.2 * standing) * spread,
+    size * 0.14 * spread,
+    1,
+  );
   contacts.forEach((m, i) => {
     m.position.set(
-      (i ? 1 : -1) * size * (0.206 - standing * 0.064) * (1 - s * 0.6),
-      base + size * 0.016,
-      -0.5,
+      (i ? 1 : -1) * size * spread * (0.206 - standing * 0.05) * (1 - s * 0.6),
+      (base + size * 0.006) * spread,
+      depthOffset + 1,
     );
     m.scale.set(size * 0.34, size * 0.064, 1);
   });
@@ -599,7 +604,7 @@ renderer.setAnimationLoop((ms) => {
         const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
         const sheet = [
           x * w * (1 - 0.46 * fold),
-          y * 118 * (1 - 0.2 * fold),
+          y * paper.noteHeight * (1 - 0.2 * fold),
           ridge * 31 + lift * 16 * (x * x + y * y),
         ];
         for (let h = 0; h < 3; h++)
@@ -719,9 +724,12 @@ renderer.setAnimationLoop((ms) => {
     quiet: t - typed < 1.6,
   });
   renderer.render(scene, cam);
-});
-const room = new Image();
-room.onload = () => {
+}
+async function loadRoom() {
+  const room = new Image();
+  room.src = "/img/bg.jpg";
+  await room.decode();
+
   const { width: w, height: h } = room;
   bg.material.map = texture(w, 2 * h, (c) => {
     // Extend the foreground beneath the controls, leaving the rug undistorted.
@@ -736,8 +744,38 @@ room.onload = () => {
     c.fillStyle = shade;
     c.fillRect(0, 0, w, 2 * h);
   });
-};
-room.src = "/img/bg.jpg";
+}
+async function startApp() {
+  const loading = $("#loading");
+  const retry = setTimeout(() => {
+    loading.querySelector("span").textContent = "Still loading…";
+    const button = document.createElement("button");
+    button.textContent = "Try again";
+    button.onclick = () => location.reload();
+    loading.append(button);
+  }, 15000);
+  const logo = $("h1 img");
+  await Promise.allSettled([
+    monsterReady,
+    loadRoom(),
+    audioReady,
+    logo.decode().catch(() => {
+      $("h1").textContent = "Worry Monster";
+    }),
+    document.fonts.load("600 20px Fredoka"),
+    document.fonts.load("700 16px Nunito"),
+  ]);
+  await document.fonts.ready;
+  // Draw the sleeping pose behind the splash before revealing any controls.
+  resize();
+  drawFrame(performance.now());
+  clearTimeout(retry);
+  delete body.dataset.loading;
+  loading.remove();
+  play("music");
+  renderer.setAnimationLoop(drawFrame);
+}
+startApp();
 
 const help = $("#help"),
   wrap = $("#helpWrap");

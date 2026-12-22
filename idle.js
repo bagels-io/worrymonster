@@ -16,10 +16,28 @@ export const gestures = [
 ];
 export const chooseIdle = () =>
   shuffleBag([...gestures, "tip", "stretch", "curious", "wave"]);
+export function sleepYawnClock(random = Math.random) {
+  let next, started;
+  return (enabled, time) => {
+    if (!enabled) {
+      next = started = undefined;
+      return null;
+    }
+    next ??= time + 6 + random() * 6;
+    if (time >= next) {
+      started = time;
+      next = time + 22 + random() * 20;
+    }
+    return started !== undefined && time - started < 4 ? time - started : null;
+  };
+}
+
 export function gesture(name, t) {
   const pose = {
     stand: 0,
+    brace: 0,
     rub: 0,
+    yawn: 0,
     bag: 0,
     tilt: 0,
     nod: 0,
@@ -41,14 +59,16 @@ export function gesture(name, t) {
     case "stand": {
       const rise = Math.min(
         1,
-        Math.max(0, (t - 0.23) / 0.74),
+        Math.max(0, (t - 0.38) / 0.81),
         Math.max(0, (3.96 - t) / 0.78),
       );
+      pose.brace = wave(0, 0.96) + wave(3.04, 0.96);
       pose.stand = rise * rise * (3 - 2 * rise);
-      pose.nod = 0.13 * wave(0, 0.75) - 0.12 * wave(1, 1.9);
+      pose.nod = 0.18 * wave(0, 1) - 0.12 * wave(1, 1.9);
       pose.tilt = 0.09 * wave(1.6, 1.65);
-      pose.lift = -12 * wave(0, 0.42) - 7 * wave(3.6, 0.4);
-      pose.arm = 0.48 * wave(0.2, 0.97) + 0.26 * pose.stand + 0.55 * wave(3, 1);
+      pose.lift = -39 * wave(0, 0.95) - 28 * wave(3.08, 0.92);
+      pose.arm =
+        0.47 * wave(0.63, 0.73) + 0.06 * pose.stand + 0.44 * wave(2.7, 0.68);
       pose.bag = 0.48 * (wave(0.42, 0.7) - wave(1, 0.6));
       break;
     }
@@ -66,12 +86,20 @@ export function gesture(name, t) {
       pose.nod = 0.14 * arc;
       pose.tilt = 0.11 * arc;
       break;
-    case "yawn":
-      pose.nod = -0.18 * arc;
-      pose.arm = 0.56 * arc;
-      pose.lift = 14 * arc;
-      if (arc > 0.15) pose.face = arc > 0.45 ? "laugh" : "sleep";
+    case "yawn": {
+      const inhale = wave(0, 1.15);
+      const wide = wave(0.32, 2.95);
+      const settle = wave(2.8, 1.13);
+      pose.yawn = wide;
+      pose.nod = 0.06 * inhale - 0.22 * wide + 0.05 * settle;
+      pose.arm = 1.84 * wide + 0.14 * inhale;
+      pose.lift = 18 * wide - 8 * settle;
+      pose.ear = -0.32 * wide + 0.48 * settle;
+      pose.hat = 0.2 * settle;
+      pose.wind = 0.6 * wave(2, 1.55);
+      if (t > 0.18 && t < 3.6) pose.face = wide > 0.22 ? "yawn" : "sleep";
       break;
+    }
     case "sneeze": {
       const inhale = wave(0, 1.25),
         achoo = wave(1, 0.5);

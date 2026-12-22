@@ -33,7 +33,7 @@ test("every flight lands at the mouth and five chews finish by the pause", () =>
     assert.equal(chewPhase(meal, 3.2), 5);
   }
 });
-import { gestures, gesture, chooseIdle } from "./idle.js";
+import { gestures, gesture, chooseIdle, sleepYawnClock } from "./idle.js";
 test("all idle routines play and settle back to neutral", () => {
   const pick = chooseIdle();
   const seen = new Set(Array.from({ length: gestures.length + 4 }, pick));
@@ -47,5 +47,63 @@ test("all idle routines play and settle back to neutral", () => {
       ),
     );
     assert.deepEqual(gesture(name, 4.01), rest);
+  }
+});
+
+test("paws brace before rising and again before sitting", () => {
+  const start = gesture("stand", 0.46);
+  assert(start.brace > 0.95 && start.stand < 0.05 && start.lift < 0);
+  const upright = gesture("stand", 2);
+  assert.equal(upright.stand, 1);
+  assert.equal(upright.brace, 0);
+  assert(gesture("stand", 3.52).brace > 0.95);
+  assert.equal(gesture("stand", 4).stand, 0);
+  assert.equal(gesture("yawn", 1.5).face, "yawn");
+});
+
+test("sleep yawns stretch, settle, recur and cancel on wake or reduced motion", () => {
+  const age = sleepYawnClock(() => 0.5);
+  assert.equal(age(true, 0), null);
+  assert.equal(age(true, 8), null);
+  assert.equal(age(true, 9), 0);
+  const peak = gesture("yawn", age(true, 10.8));
+  assert.equal(peak.face, "yawn");
+  assert(peak.arm > 1.8 && peak.nod < 0 && peak.lift > 17);
+  assert.equal(gesture("yawn", age(true, 12.3)).face, "sleep");
+  assert.equal(age(true, 13), null);
+  assert.equal(age(true, 41), 0);
+  assert.equal(age(false, 42), null);
+  assert.equal(age(true, 43), null);
+});
+
+import { Group, Vector3 } from "three";
+import { sculptArm } from "./sculpt.js";
+
+test("elbows and wrists bend the paw while the shoulder stays anchored", () => {
+  for (const side of [-1, 1]) {
+    const arm = sculptArm(new Group(), side);
+    const [, elbow, wrist] = arm.skeleton.bones;
+    const positions = arm.geometry.attributes.position;
+    const point = (i) => new Vector3().fromBufferAttribute(positions, i);
+    const sample = (i) => arm.applyBoneTransform(i, point(i));
+    const nearest = (x, y) => {
+      let best = 0;
+      for (let i = 0; i < positions.count / 2; i++) {
+        const distance = (j) =>
+          Math.hypot(positions.getX(j) - side * x, positions.getY(j) - y);
+        if (distance(i) < distance(best)) best = i;
+      }
+      return best;
+    };
+    const shoulder = nearest(0, 0),
+      paw = nearest(68, -119);
+    elbow.rotation.z = side * 0.55;
+    arm.updateMatrixWorld(true);
+    const bent = sample(paw);
+    assert(bent.distanceTo(point(paw)) > 25);
+    wrist.rotation.z = side * 0.3;
+    arm.updateMatrixWorld(true);
+    assert(sample(paw).distanceTo(bent) > 6);
+    assert(sample(shoulder).distanceTo(point(shoulder)) < 0.001);
   }
 });

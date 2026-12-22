@@ -1,11 +1,11 @@
-import { gesture, chooseIdle } from "./idle.js";
+import { gesture, chooseIdle, sleepYawnClock } from "./idle.js";
 import { pulse } from "./surprises.js";
 import { coatMotion } from "./coat.js";
 import * as T from "three";
-import { skull, torso, limb, sculpt } from "./sculpt.js";
+import { skull, torso, sculptArm, sculpt } from "./sculpt.js";
 
 const masks = {
-  feet: "M302 843Q313 757 415 779Q451 793 448 860L419 902H300ZM574 841Q598 748 698 788L728 909H575Z",
+  feet: "M240 740H790V912H240Z",
   upLeft: "M167 457H292L321 529Q322 570 388 593L326 648L159 604Z",
   upRight: "M846 448H748L699 526Q686 565 637 596L703 653L851 616Z",
   head: "M180 160H855V528L721 535 Q685 579 624 594 Q510 630 393 593 Q333 578 302 533 L180 533Z",
@@ -20,7 +20,7 @@ function canvas() {
 }
 async function load(name) {
   const img = new Image();
-  img.src = "/img/" + name + ".png";
+  img.src = "/img/" + name + (name.includes(".") ? "" : ".png");
   await img.decode();
   return img;
 }
@@ -54,7 +54,17 @@ function material(src, mask) {
   tex.anisotropy = 4;
   return new T.MeshLambertMaterial({ map: tex, alphaTest: 0.38 });
 }
-function face(base, feature, eyes, mouth, narrow = false) {
+// The burp photo has a paw against the left cheek. Reflect the clear
+// fur up to the lip so the entire sleeping smile can be replaced.
+function burpMuzzle(source) {
+  const c = canvas();
+  c.drawImage(source, 0, 0);
+  c.translate(1030, 0);
+  c.scale(-1, 1);
+  c.drawImage(source, 547, 458, 110, 130, 547, 458, 110, 130);
+  return c.canvas;
+}
+function face(base, feature, eyes, mouth) {
   const c = canvas();
   c.drawImage(base, 0, 0);
   const patch = canvas();
@@ -68,7 +78,7 @@ function face(base, feature, eyes, mouth, narrow = false) {
     }
   if (mouth) {
     patch.moveTo(626, 526);
-    patch.ellipse(516, 526, narrow ? 39 : 110, narrow ? 34 : 52, 0, 0, 7);
+    patch.ellipse(516, 526, 110, 52, 0, 0, 7);
   }
   patch.fill();
   patch.filter = "none";
@@ -77,6 +87,24 @@ function face(base, feature, eyes, mouth, narrow = false) {
   c.drawImage(patch.canvas, 0, 0);
   return c.canvas;
 }
+// Register the front standing view at the same hip width as the seated rig.
+// The reference toes touch the ground at row 300, aligned to rig row 891.
+function standingTexture(sheet) {
+  const legs = canvas();
+  legs.drawImage(
+    sheet,
+    96,
+    245,
+    181,
+    61,
+    512 - 90 * 2.78,
+    891 - 55 * 2.55,
+    181 * 2.78,
+    61 * 2.55,
+  );
+  return material(legs.canvas, "feet");
+}
+
 function expressionGeometry(head) {
   const g = head.geometry;
   const jaw = g.attributes.position.clone(),
@@ -98,7 +126,7 @@ function expressionGeometry(head) {
   head.updateMorphTargets();
 }
 // Register the open palm and closed paw to the same shoulder pivot.
-// Only the texture blends. The joint follows one continuous rotation.
+// The palm texture blends independently of the joint rotations.
 function palmBlend(arm, raised, d) {
   const c = canvas(),
     x = 512 + d * 177;
@@ -122,6 +150,12 @@ function palmBlend(arm, raised, d) {
     vec4 a=texture2D(map,vMapUv),b=texture2D(palm,vMapUv);
     float coverage=mix(a.a,b.a,openHand);
     vec3 cloth=mix(a.rgb*a.a,b.rgb*b.a,openHand)/max(.001,coverage);
+    vec2 hand = vec2(abs(vMapUv.x*1024.-512.)-177.,436.-vMapUv.y*1024.);
+    float shoulderRadius=length((hand-vec2(28.,39.))/vec2(68.,73.));
+    coverage*=1.-smoothstep(.94,1.18,shoulderRadius)*(1.-smoothstep(-12.,48.,hand.y));
+    float along=dot(hand,vec2(.53,.848));
+    float cap=length(hand-vec2(.53,.848)*max(43.,along));
+    coverage*=1.-smoothstep(42.,58.,cap)*(1.-smoothstep(30.,90.,along));
     diffuseColor*=vec4(cloth,coverage);
    `,
       );
@@ -170,48 +204,73 @@ export function makeMonster(scene) {
     torso,
     fallback,
   );
-  const arms = [-1, 1].map((d) =>
-    sculpt(
-      rig,
-      d < 0 ? [155, 500, 410, 786] : [615, 500, 869, 786],
-      [512 + d * 177, 588, 40],
-      limb(d),
-      fallback,
-    ),
-  );
-  const feet = [-1, 1].map((d) =>
-    sculpt(
-      rig,
-      d < 0 ? [294, 755, 462, 900] : [563, 755, 736, 900],
-      [512 + d * 136, 891, 0],
-      torso,
-      fallback,
-      4,
-    ),
-  );
+  const arms = [-1, 1].map((d) => sculptArm(rig, d, fallback));
+  let hasLegs = false;
+
+  const readyAssets = Promise.allSettled([
+    ...["idle", "chew", "open", "burp"].map(load),
+    load("turnaround.jpg"),
+    load("gestures.jpg"),
+  ]);
   const faces = {};
   const { apply, uniforms } = coatMotion();
   rig.visible = false;
-  Promise.all(["idle", "chew", "open", "burp"].map(load))
-    .then(([base, chew, open, burp]) => {
+  const ready = readyAssets
+    .then((results) => {
+      const [base, chew, open, burp, legs, gestures] = results.map(
+        (result) => result.value,
+      );
+      if (!base || !open) throw new Error("Missing character art");
       body.material = material(open, "torso");
-      const pads = material(base, "feet");
-      feet.forEach((foot) => (foot.material = pads));
+      // Row two, column four has a round yawn distinct from the laugh.
+      if (gestures) {
+        const sheet = gestures;
+        const patch = canvas();
+        patch.drawImage(sheet, 858, 350, 76, 53, 396, 446, 240, 167);
+        faces.yawn = material(face(base, patch.canvas, false, true), "head");
+      }
       arms[0].material = material(base, "left");
       arms[1].material = material(base, "right");
       faces.sleep = material(base, "head");
-      faces.chew = material(chew, "head");
+      faces.chew = chew ? material(chew, "head") : faces.sleep;
 
       faces.open = material(face(base, open, true, true), "head");
       faces.laugh = material(face(base, open, false, true), "head");
       faces.happy = faces.open;
       faces.idle = material(face(base, open, true, false), "head");
-      faces.burp = material(
-        face(face(base, open, true, false), burp, false, true, true),
-        "head",
-      );
+      faces.burp = !burp
+        ? faces.open
+        : material(
+            face(face(base, open, true, false), burpMuzzle(burp), false, true),
+            "head",
+          );
       for (const m of new Set(Object.values(faces))) apply(m, "head");
       apply(body.material, "torso");
+      if (legs) {
+        const sheet = legs;
+        const pads = standingTexture(sheet);
+        hasLegs = true;
+        const coat = body.material.onBeforeCompile;
+        body.material.onBeforeCompile = (shader) => {
+          coat(shader);
+          shader.uniforms.pads = { value: pads.map };
+          shader.fragmentShader =
+            "uniform sampler2D pads;uniform float standing;\n" +
+            shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              `
+          vec4 sitting=texture2D(map,vMapUv);
+          vec4 upright=texture2D(pads,vMapUv);
+          float amount=smoothstep(.17,.77,standing)*smoothstep(766.,789.,1024.*(1.-vMapUv.y));
+          float coverage=mix(sitting.a,upright.a,amount);
+          vec3 furColor=mix(sitting.rgb*sitting.a,upright.rgb*upright.a,amount)/max(.001,coverage);
+          diffuseColor*=vec4(furColor,coverage);
+          `,
+            );
+        };
+        body.material.customProgramCacheKey = () => "torso-standing";
+        body.material.needsUpdate = true;
+      }
       arms.forEach((arm, i) => {
         apply(arm.material, "arm");
         palmBlend(arm, material(open, i ? "upRight" : "upLeft"), i ? 1 : -1);
@@ -224,7 +283,10 @@ export function makeMonster(scene) {
       root.add(placeholder);
     });
 
+  let replyStart = -10,
+    previousPose;
   const pickIdle = chooseIdle();
+  const sleepYawn = sleepYawnClock();
   let last = 0,
     next = 0,
     action = -1,
@@ -253,6 +315,8 @@ export function makeMonster(scene) {
     } = {},
   ) {
     if (!rig.visible) return;
+    if (pose === "happy" && previousPose !== "happy") replyStart = time;
+    previousPose = pose;
     const delta = Math.max(0, time - last);
     const a = still || !last ? 1 : 1 - Math.exp(-15 * (time - last));
     last = time;
@@ -305,19 +369,13 @@ export function makeMonster(scene) {
       next = t + 7 + Math.random() * 7;
     }
     const elapsed = t - began;
-    const moment = gesture(action, elapsed);
+    const yawnAge = sleepYawn(sleep && !still, t);
+    const moment =
+      yawnAge === null ? gesture(action, elapsed) : gesture("yawn", yawnAge);
     uniforms.toes.value = moment.toes;
-    follow(uniforms.standing, "value", moment.stand);
+    follow(uniforms.standing, "value", hasLegs ? moment.stand : 0);
     const standing = (root.userData.standing = uniforms.standing.value);
     const rise = standing * 109;
-    feet.forEach((foot, i) => {
-      const amount = T.MathUtils.smoothstep(standing, 0.18, 0.96);
-      foot.visible = amount > 0;
-      foot.position.x = (i * 2 - 1) * (136 - 39 * standing);
-      foot.position.z = 75;
-      foot.position.y = 22 * amount;
-      foot.scale.set(1.04 * amount, 0.82 * amount, 1);
-    });
     follow(
       uniforms.swing,
       "value",
@@ -343,7 +401,7 @@ export function makeMonster(scene) {
         : 0;
     head.material =
       faces[
-        moment.face ??
+        (moment.face === "yawn" && !faces.yawn ? "laugh" : moment.face) ??
           (laugh > 0.14
             ? flaps > 0.4
               ? "open"
@@ -376,7 +434,7 @@ export function makeMonster(scene) {
       tick * 0.2 +
       hiccups * 0.7 +
       hiccup * 0.4;
-    uniforms.belly.value = gulp + tick * 0.32 + hiccup;
+    uniforms.belly.value = gulp + tick * 0.32 + hiccup + moment.yawn * 0.5;
     const gaze = uniforms.glance.value;
     follow(gaze, 0, still ? 0 : fly ? fly.x * 10 : open ? 12 * trackX : x * 8);
     follow(
@@ -395,7 +453,7 @@ export function makeMonster(scene) {
     follow(
       aim,
       "z",
-      (sleep ? -0.165 : happy ? 0.075 : 0) +
+      (sleep ? -0.165 + 0.14 * moment.yawn : happy ? 0.075 : 0) +
         moment.tilt +
         0.019 * Math.sin(t * 1.7) +
         tick * 0.07 +
@@ -421,7 +479,7 @@ export function makeMonster(scene) {
       aim,
       "x",
       sleep
-        ? 0.05
+        ? 0.05 + moment.nod
         : open
           ? -0.07
           : burp
@@ -475,16 +533,19 @@ export function makeMonster(scene) {
             ? 0.35
             : happy
               ? 0.14 + 0.1 * Math.sin(t * 14)
-              : laugh * 0.5,
+              : laugh * 0.5 + moment.yawn * 0.65,
     );
     follow(
       head.morphTargetInfluences,
       1,
       chew ? 0.68 + 0.32 * beat : laugh * 0.63,
     );
+    const contented = happy && !still ? wave(time - replyStart, 3.1) : 0;
+    const brace = moment.brace;
     arms.forEach((arm, i) => {
       const d = i * 2 - 1;
-      const salute = i ? hello * (1.78 + 0.23 * Math.sin(elapsed * 15)) : 0;
+      const salute = i ? hello * 1.78 : 0;
+      const waveBeat = i ? hello * Math.sin(elapsed * 13) : 0;
       const lift =
         (open
           ? 1.5 + trackX * d * 1.25
@@ -499,26 +560,65 @@ export function makeMonster(scene) {
         lean * d * 1.5 +
         stretch * 2.02 +
         salute +
-        tip * (i ? 2.16 : 0.12) -
+        tip * (i ? 2.78 : 0.12) -
         laugh * (0.32 + 0.08 * Math.sin(age * 27));
       const rub = moment.rub;
+      const hug = Math.max(
+        tickle === "sway" ? intensity : 0,
+        i ? contented : 0,
+      );
+      const tuck = T.MathUtils.smoothstep(hug, 0.06, 0.72);
       const adjust = i ? 0 : moment.bag;
       const angle =
-        lift +
-        rub * (3.08 + 0.075 * Math.sin(elapsed * 16 + i)) -
-        0.33 * adjust;
+        T.MathUtils.lerp(lift, -1.26 + 0.12 * Math.sin(time * 7), tuck) -
+        rub * (3.24 + 0.069 * Math.sin(elapsed * 16 + i)) -
+        0.7 * adjust -
+        0.67 * brace;
+      // Share the reach between the shoulder and forearm. Keep the paw
+      // near its original target when touching the eyes, hat or satchel.
+      const [, elbow, wrist] = arm.skeleton.bones;
+      const raised = T.MathUtils.smoothstep(angle, 0, 1.6);
+      const curl =
+        0.48 * raised +
+        0.28 * salute +
+        0.18 * waveBeat -
+        0.31 * stretch -
+        0.56 * rub -
+        0.79 * tuck -
+        0.49 * adjust -
+        0.41 * laugh -
+        0.22 * brace +
+        0.12 * beat;
+      const reach = still ? angle : angle - 0.46 * curl;
       // Critically damped angular spring preserves velocity at pose changes.
       const dt = Math.min(0.1, delta),
         frequency = rub ? 22 : 19;
-      const error = arm.rotation.z - d * angle;
+      const error = arm.rotation.z - d * reach;
       const impulse = (arm.userData.velocity || 0) + frequency * error;
       const decay = Math.exp(-frequency * dt);
       arm.rotation.z = still
-        ? d * angle
-        : d * angle + (error + impulse * dt) * decay;
+        ? d * reach
+        : d * reach + (error + impulse * dt) * decay;
       arm.userData.velocity = still
         ? 0
         : (impulse - frequency * (error + impulse * dt)) * decay;
+      // Let the heavier elbow trail the shoulder and the paw follow last.
+      const drag = Math.tanh((arm.userData.velocity * d) / 5);
+      const bend = d * (curl - 0.38 * drag);
+      const flick =
+        d *
+        (0.39 * waveBeat -
+          0.25 * drag -
+          0.14 * raised +
+          0.15 * tick +
+          0.08 * moment.yawn);
+      elbow.rotation.z = still
+        ? 0
+        : T.MathUtils.damp(elbow.rotation.z, bend, 12, delta);
+      wrist.rotation.z = still
+        ? 0
+        : T.MathUtils.damp(wrist.rotation.z, flick, 9, delta);
+      const extension = d * (arm.rotation.z + 0.46 * elbow.rotation.z);
       arm.position.x = d * 177 + uniforms.shoulder.value[0];
       arm.position.y =
         uniforms.shoulder.value[1] +
@@ -526,18 +626,26 @@ export function makeMonster(scene) {
         303 +
         rise +
         rub * (15 + 9 * Math.sin(elapsed * 14 + i)) +
-        adjust * 13;
-      arm.position.z = 40 + rub * 100 + adjust * 67;
-      arm.scale.set(1 + rub * 0.26, 1 + rub * 0.23, 1);
-      arm.userData.blend.value = T.MathUtils.smoothstep(
-        Math.abs(arm.rotation.z),
-        0.46,
-        1.46,
+        adjust * 13 +
+        (i ? 38 * tip : 0);
+      arm.position.z =
+        40 +
+        rub * 95 +
+        adjust * 67 +
+        tuck * 90 +
+        brace * 103 +
+        (i ? 135 * tip : 0);
+      arm.scale.set(
+        1 + rub * 0.13,
+        1 + tuck * 0.2 + rub * 0.18 + brace * 0.72 + (i ? 0.71 * tip : 0),
+        1,
       );
-      follow(arm.rotation, "x", laugh * -0.17 - 0.025);
-      arm.scale.x += stretch * 0.19 + (i ? 0.33 * tip : 0);
+      arm.position.y -= brace * 26 + tuck * 19;
+      arm.userData.blend.value = T.MathUtils.smoothstep(extension, 0.46, 1.46);
+      follow(arm.rotation, "x", laugh * -0.17 - 0.025 - 0.13 * raised);
+      arm.scale.x += stretch * 0.19 + (i ? 0.05 * tip : 0);
     });
     return moment.props;
   }
-  return { root, animate };
+  return { root, animate, ready };
 }

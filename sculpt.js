@@ -68,7 +68,15 @@ export function limb(d) {
 
 // Generate paired front/back surfaces, connected at the contour. Keep the
 // UVs in the capture frame so fur and fabric stay attached to the joints.
-export function sculpt(parent, bounds, pivot, lobes, material, step = 5) {
+export function sculpt(
+  parent,
+  bounds,
+  pivot,
+  lobes,
+  material,
+  step = 5,
+  Mesh = T.Mesh,
+) {
   const [x0, y0, x1, y1] = bounds,
     [px, py, pz] = pivot;
   const nx = Math.ceil((x1 - x0) / step),
@@ -115,9 +123,46 @@ export function sculpt(parent, bounds, pivot, lobes, material, step = 5) {
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setIndex(index);
   g.computeVertexNormals();
-  const obj = new T.Mesh(g, material);
+  const obj = new Mesh(g, material);
   obj.position.set(px - 512, 891 - py, pz);
   parent.add(obj);
   obj.userData.weights = weights;
   return obj;
+}
+
+// Bind in shoulder-local coordinates before the character is scaled or posed.
+// Both surfaces use the same rest-axis distance so the fur stays continuous.
+export function sculptArm(parent, d, material) {
+  const arm = sculpt(
+    parent,
+    d < 0 ? [155, 500, 410, 786] : [615, 500, 869, 786],
+    [512 + d * 177, 588, 40],
+    limb(d),
+    material,
+    5,
+    T.SkinnedMesh,
+  );
+  const upper = new T.Bone(),
+    elbow = new T.Bone(),
+    wrist = new T.Bone();
+  arm.add(upper);
+  upper.add(elbow);
+  elbow.add(wrist);
+  elbow.position.set(d * 34, -54, 0);
+  wrist.position.set(d * 22, -35, 0);
+  const { geometry } = arm;
+  const points = geometry.attributes.position;
+  const indices = [],
+    weights = [];
+  for (let i = 0; i < points.count; i++) {
+    const along = d * points.getX(i) * 0.53 - points.getY(i) * 0.848;
+    const lower = T.MathUtils.smoothstep(along, 24, 98);
+    const palm = lower * T.MathUtils.smoothstep(along, 78, 132);
+    indices.push(0, 1, 2, 0);
+    weights.push(1 - lower, lower - palm, palm, 0);
+  }
+  geometry.setAttribute("skinIndex", new T.Uint16BufferAttribute(indices, 4));
+  geometry.setAttribute("skinWeight", new T.Float32BufferAttribute(weights, 4));
+  arm.bind(new T.Skeleton([upper, elbow, wrist]));
+  return arm;
 }
