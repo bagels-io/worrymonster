@@ -1,0 +1,51 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  shuffleBag,
+  meals,
+  bursts,
+  tickles,
+  flight,
+  chewPhase,
+} from "./surprises.js";
+test("no adjacent repeats and all variants per round", () => {
+  for (const choices of [meals, bursts, tickles]) {
+    const next = shuffleBag(choices);
+    let last;
+    for (let round = 0; round < 1000; round++) {
+      const seen = new Set();
+      for (const _ of choices) {
+        const n = next();
+        assert.notEqual(last, n);
+        seen.add(n);
+        last = n;
+      }
+      assert.equal(seen.size, choices.length);
+    }
+  }
+});
+test("every flight lands at the mouth and five chews finish by the pause", () => {
+  for (const meal of meals) {
+    for (const side of [-1, 1])
+      for (const t of [0, 1])
+        assert.ok(Math.hypot(...flight(meal, t, side)) < 1e-8);
+    assert.equal(chewPhase(meal, 1.4), 0);
+    assert.equal(chewPhase(meal, 3.2), 5);
+  }
+});
+import { gestures, gesture, chooseIdle } from "./idle.js";
+test("all idle routines play and settle back to neutral", () => {
+  const pick = chooseIdle();
+  const seen = new Set(Array.from({ length: gestures.length + 4 }, pick));
+  assert.equal(seen.size, gestures.length + 4);
+  for (const name of gestures) {
+    assert(seen.has(name));
+    const rest = gesture(name, 5);
+    assert(
+      Array.from({ length: 40 }, (_, i) => gesture(name, i / 10)).some(
+        (frame) => JSON.stringify(frame) !== JSON.stringify(rest),
+      ),
+    );
+    assert.deepEqual(gesture(name, 4.01), rest);
+  }
+});

@@ -1,36 +1,21 @@
-# worrymonster
+# Worry Monster
 
-Feed a cute monster with your worries
+A Vite and Three.js single-page app. Wake the monster, type or dictate a worry, then feed him the note. He returns to sleep after his reply. There are no accounts or database.
 
-## Run it
+Run `npm ci` and `npm run dev` for local development on port 5183. Run `npm test` for animation tests. With the dev server running, install Chromium with `npx playwright install chromium` and run `npm run test:e2e` for the browser smoke test.
 
-```sh
-npm install
-npm run dev -- -p 3301        # http://bagels-dev:3301
-npm run check                     # lint, typecheck, unit tests
-npm run build && npm run test:e2e # Playwright at phone and desktop widths
-```
+Build with `npm run build`. Serve the contents of `dist/` at the site root or use `npm start` for the local production server. The existing PM2 setup uses port 3301 and the health endpoint at `/up`. Use HTTPS for microphone access outside localhost.
 
-## What is where
+## Privacy and audio
 
-| Path                                                  | What                                                                                       |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `src/app/`                                            | Pages and API routes (Next.js App Router). `up/` is the health check deploy.sh uses.       |
-| `src/components/ui/`                                  | shadcn/ui components, copied in. Add more: `npx shadcn@latest add <name>`.                 |
-| `src/server/db.ts`                                    | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL.                                      |
-| `migrations/`                                         | Numbered SQL files, applied in order on first use; `PRAGMA user_version` records the last. |
-| `src/server/env.ts`                                   | Environment variables, checked with Zod. The list is in `.env.example`.                    |
-| `src/proxy.ts`, `src/server/gate.ts`                  | Optional bagels.io SSO login (`GATE=sso`); `src/server/user.ts` says who is signed in.     |
-| `src/server/notes.ts`, `src/components/note-form.tsx` | The example feature on the starter page. Replace it.                                       |
-| `tests/unit/`, `tests/e2e/`                           | Vitest and Playwright.                                                                     |
-| `deploy.sh`, `ecosystem.config.cjs`                   | Production: deploy.bagels.io runs deploy.sh on push; PM2 runs the app.                     |
+Only the number of worries eaten is saved by the app. English speech recognition runs in the browser using vosk-browser and the bundled Vosk small English US 0.15 model (Apache 2.0). Voice input downloads the model on demand. The safety check uses a local phrase list and cannot identify every unsafe situation. The help link opens a separate website.
 
-## Going live
+The lullaby is queued on page load. Some browsers require interaction before audible playback. Voice replies in `replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
 
-1. Add `sites/<domain>.yml` in `bagels-io/infra` (`deploy: deploy.sh`, `app: { port, pm2: worrymonster }`,
-   `gate: sso` or `none`), and set the same port in `ecosystem.config.cjs` / `deploy.sh`.
-2. In the site folder's `.env`: `APP_URL`, and `GATE=sso` plus `BAGELS_GATE_RESOLVE=127.0.0.1` for a
-   private app.
-3. Push to the deploy branch.
+## Art
 
-Stack and the reasons for it: ~/code/switchboard/docs/STACK.md.
+The seated reference art supplies the textures for front-facing articulated meshes. Open `/sleep-options.html` to compare alternative sleep animations.
+
+### Favicon prompt
+
+Create a square, transparent vector favicon of Worry Monster's face. Centre the lavender fluffy cheeks, two peach horns, little rounded ears, glossy dark eyes with white highlights and a tiny curved smile. Tilt a warm cream safari hat over the right horn. Use a dark plum outline, simple shapes and strong contrast at 16 and 32 pixels. Keep the whole face in frame. Omit lettering and scenery.

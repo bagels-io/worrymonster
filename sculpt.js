@@ -1,0 +1,123 @@
+import * as T from "three";
+
+// Sculpt in the reference camera's coordinates. Each lobe is an ellipsoid
+// [centre x, centre y, centre depth, horizontal, vertical, depth radii, roll].
+const lobe = ([cx, cy, cz, w, h, d, roll = 0]) => {
+  const c = Math.cos(roll),
+    s = Math.sin(roll);
+  return (x, y) => {
+    const u = ((x - cx) * c + (y - cy) * s) / w,
+      v = ((y - cy) * c - (x - cx) * s) / h;
+    return cz + d * Math.sqrt(Math.max(0, 1 - u * u - v * v));
+  };
+};
+function field(lobes) {
+  const shapes = lobes.map(lobe);
+  return (x, y) => {
+    let z = 0;
+    for (const shape of shapes) {
+      const a = shape(x, y),
+        overlap = Math.max(0, 16 - Math.abs(z - a));
+      z = Math.max(z, a) + (overlap * overlap) / 64;
+    }
+    return z;
+  };
+}
+export const skull = [
+  [515, 438, 0, 208, 172, 151],
+  [515, 499, 0, 176, 116, 149],
+  [515, 465, 0, 64, 51, 166],
+  [514, 537, 0, 113, 77, 147],
+  [578, 280, 0, 66, 56, 117, 0.25],
+  [574, 297, 0, 98, 16, 124, 0.25],
+  ...[-1, 1].flatMap((d) => [
+    [515 + 109 * d, 516, 0, 96, 84, 148, d * 0.28],
+    [515 + 83 * d, 438, 0, 48, 48, 149],
+    [515 + 76 * d, 384, 0, 96, 58, 143, d * 0.16],
+    [515 + 206 * d, 421, 0, 85, 53, 55, d * 0.04],
+    [515 + 168 * d, 333, 0, 48, 63, 55, d * 0.65],
+    [515 + 184 * d, 304, 0, 28, 59, 43, d * 0.22],
+  ]),
+];
+export const torso = [
+  [510, 706, 0, 222, 162, 146],
+  [515, 703, 0, 147, 130, 163],
+  [343, 710, 0, 61, 54, 179, 0.36],
+  [346, 683, 0, 54, 30, 183, 0.3],
+  [515, 645, 0, 181, 11, 166, -0.43],
+  ...[-1, 1].flatMap((d) => [
+    [511 + 132 * d, 829, 0, 78, 66, 174],
+    [511 + 144 * d, 845, 0, 53, 49, 191],
+    ...[-1, 0, 1].map((k) => [
+      511 + 144 * d + k * 29,
+      811 + Math.abs(k) * 11,
+      0,
+      23,
+      23,
+      193,
+    ]),
+  ]),
+];
+export function limb(d) {
+  return [
+    [512 + d * 176, 643, 0, 67, 115, 98, -d * 0.64],
+    [512 + d * 240, 696, 0, 46, 50, 88],
+    [512 + d * 213, 662, 0, 71, 73, 100],
+  ];
+}
+
+// Generate paired front/back surfaces, connected at the contour. Keep the
+// UVs in the capture frame so fur and fabric stay attached to the joints.
+export function sculpt(parent, bounds, pivot, lobes, material, step = 5) {
+  const [x0, y0, x1, y1] = bounds,
+    [px, py, pz] = pivot;
+  const nx = Math.ceil((x1 - x0) / step),
+    ny = Math.ceil((y1 - y0) / step);
+  const depth = field(lobes),
+    positions = [],
+    uv = [],
+    index = [],
+    weights = [];
+  for (let face = 0; face < 2; face++) {
+    for (let j = 0; j <= ny; j++)
+      for (let i = 0; i <= nx; i++) {
+        const x = x0 + ((x1 - x0) * i) / nx,
+          y = y0 + ((y1 - y0) * j) / ny;
+        const z = depth(x, y);
+        positions.push(x - px, py - y, (face ? -z * 0.67 - 4 : z) - pz);
+        uv.push(x / 1024, 1 - y / 1024);
+        weights.push(x, y, z);
+        const a = positions.length / 3 - 1,
+          b = a - nx - 1;
+        if (i && j)
+          index.push(
+            ...(face
+              ? [b - 1, b, a, a, a - 1, b - 1]
+              : [b - 1, a - 1, a, a, b, b - 1]),
+          );
+      }
+  }
+  const count = positions.length / 6;
+  function join(a, b) {
+    index.push(a, b, b + count, b + count, a + count, a);
+  }
+  for (let i = 0; i < nx; i++) {
+    join(i, i + 1);
+    join(count - 1 - i, count - 2 - i);
+  }
+  for (let j = 0; j < ny; j++) {
+    const a = j * (nx + 1);
+    join(a + nx, a + 2 * nx + 1);
+    join(a + nx + 1, a);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const obj = new T.Mesh(g, material);
+  obj.position.set(px - 512, 891 - py, pz);
+  parent.add(obj);
+  obj.userData.weights = weights;
+  return obj;
+}

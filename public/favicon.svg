@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#171717"/><circle cx="32" cy="32" r="12" fill="#fafafa"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs><radialGradient id="fur" cy=".32" r=".75"><stop stop-color="#f1d6ff"/><stop offset="1" stop-color="#a177bc"/></radialGradient></defs>
+<g stroke="#493152" stroke-width="2" stroke-linejoin="round">
+<path fill="#ffbf97" d="M12 25Q4 19 10 5Q14 15 23 15M52 25Q60 19 54 5Q50 15 41 15"/>
+<path fill="url(#fur)" d="M12 23Q15 15 26 13L24 8 34 12Q49 11 52 23Q59 22 63 28Q61 34 55 36Q58 54 41 57L39 60 31 58 26 60 23 57Q6 54 9 36Q3 34 1 28Q5 22 12 23Z"/>
+<path fill="#ffe2af" d="M33 12Q39 -3 50 6Q54 10 53 16L57 20Q44 20 28 12Z"/>
+</g>
+<g fill="#2b1939"><circle cx="21" cy="32" r="6"/><circle cx="43" cy="32" r="6"/></g>
+<g fill="white"><circle cx="19" cy="30" r="2"/><circle cx="41" cy="30" r="2"/></g>
+<path d="M23 43Q32 52 41 43" stroke="#402548" stroke-width="3" stroke-linecap="round" fill="none"/>
+</svg>

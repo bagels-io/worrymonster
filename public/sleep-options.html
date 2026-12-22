@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Worry Monster · Sleep studies</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #17172e;
+      color: #fff6df;
+      font: 16px system-ui;
+      padding: 26px 4vw 50px;
+    }
+    main {
+      max-width: 910px;
+      margin: auto;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h1 {
+      font: 700 clamp(22px, 4vw, 36px) Georgia;
+    }
+    button {
+      background: #ffda89;
+      border: 0;
+      border-radius: 25px;
+      color: #331934;
+      font: bold 15px system-ui;
+      padding: 12px 22px;
+      cursor: pointer;
+    }
+    section {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+    article {
+      background: #292842;
+      border-radius: 20px;
+      overflow: hidden;
+    }
+    h2 {
+      margin: 15px 19px;
+      font-size: 18px;
+    }
+    strong {
+      color: #fadb97;
+      margin-right: 12px;
+    }
+    figure {
+      position: relative;
+      margin: 0;
+      aspect-ratio: 1.42;
+      background: url("sleep-preview.jpg") center 22% / cover;
+      container-type: inline-size;
+    }
+    i {
+      position: absolute;
+      left: 74%;
+      top: 33%;
+      font:
+        bold 6cqw/1 ui-rounded,
+        "Arial Rounded MT Bold",
+        sans-serif;
+      color: #fff2ca;
+      text-shadow: 0 1px 6px #281933;
+      animation: drift 3.8s infinite ease-in-out;
+      animation-delay: calc(var(--n) * -1.26s);
+    }
+    @keyframes drift {
+      0% {
+        opacity: 0;
+        transform: translate(-35%, 20%) scale(0.4);
+      }
+      23%,
+      70% {
+        opacity: 1;
+      }
+      55% {
+        transform: translate(100%, -105%) rotate(-22deg);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(180%, -260%) rotate(8deg) scale(1.3);
+      }
+    }
+    .wave i {
+      left: calc(72% + var(--n) * 6%);
+      top: calc(32% - var(--n) * 7%);
+      scale: calc(0.65 + var(--n) * 0.25);
+      animation-name: breath;
+      animation-delay: calc(var(--n) * 0.17s);
+      rotate: -18deg;
+    }
+    @keyframes breath {
+      0%,
+      100% {
+        translate: 0 6px;
+        opacity: 0.48;
+      }
+      50% {
+        translate: 0 -5px;
+        opacity: 1;
+        filter: drop-shadow(0 0 7px #ffda88);
+      }
+    }
+    .bubble i {
+      display: grid;
+      place-items: center;
+      background: #fff6e8ef;
+      color: #59446c;
+      width: 11cqw;
+      height: 11cqw;
+      text-shadow: none;
+      border-radius: 50%;
+      animation-name: bubble;
+    }
+    @keyframes bubble {
+      0% {
+        opacity: 0;
+        transform: scale(0.15);
+      }
+      30% {
+        opacity: 1;
+        transform: translate(35%, -42%) scale(0.66);
+      }
+      75% {
+        opacity: 0.94;
+        transform: translate(95%, -119%);
+      }
+      90%,
+      100% {
+        opacity: 0;
+        transform: translate(110%, -142%) scale(1.16);
+      }
+    }
+    .stars i {
+      animation-name: stars;
+      animation-duration: 4.5s;
+      animation-delay: calc(var(--n) * -1.5s);
+    }
+    .stars i:after {
+      content: "✦";
+      position: absolute;
+      inset: 0;
+      color: #ffcf77;
+      animation: shine 4.5s infinite;
+      animation-delay: inherit;
+    }
+    @keyframes stars {
+      0% {
+        opacity: 0;
+        transform: scale(0.4);
+      }
+      24% {
+        opacity: 1;
+      }
+      55% {
+        color: #fff2ca;
+        transform: translate(110%, -120%) rotate(-8deg);
+      }
+      70% {
+        color: transparent;
+        text-shadow: none;
+      }
+      100% {
+        opacity: 0;
+        color: transparent;
+        transform: translate(175%, -230%);
+      }
+    }
+    @keyframes shine {
+      0%,
+      55% {
+        opacity: 0;
+        scale: 0.2;
+      }
+      72% {
+        opacity: 1;
+        scale: 1.4;
+      }
+      100% {
+        opacity: 0;
+        rotate: 120deg;
+      }
+    }
+    .paused i,
+    .paused i:after {
+      animation-play-state: paused;
+    }
+    @media (max-width: 650px) {
+      section {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>Four ways to snooze</h1>
+      <button>Pause</button>
+    </header>
+    <section></section>
+  </main>
+  <script>
+    const panel = document.querySelector("section"),
+      button = document.querySelector("button");
+    for (const [i, name] of [
+      "Gentle drift",
+      "Breathing in sync",
+      "Dream bubbles",
+      "Turning into stars",
+    ].entries()) {
+      panel.insertAdjacentHTML(
+        "beforeend",
+        '<article><figure aria-hidden="true" class="' +
+          ["drift", "wave", "bubble", "stars"][i] +
+          '">' +
+          [0, 1, 2].map((n) => '<i style="--n:' + n + '">Z</i>').join("") +
+          "</figure><h2><strong>" +
+          String.fromCharCode(65 + i) +
+          "</strong>" +
+          name +
+          "</h2></article>",
+      );
+    }
+    button.onclick = () =>
+      (button.textContent = panel.classList.toggle("paused")
+        ? "Play"
+        : "Pause");
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) button.click();
+  </script>
+</html>

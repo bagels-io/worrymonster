@@ -1,0 +1,511 @@
+import { gesture, chooseIdle } from "./idle.js";
+import { pulse } from "./surprises.js";
+import { coatMotion } from "./coat.js";
+import * as T from "three";
+import { skull, torso, limb, sculpt } from "./sculpt.js";
+
+const masks = {
+  feet: "M302 843Q313 757 415 779Q451 793 448 860L419 902H300ZM574 841Q598 748 698 788L728 909H575Z",
+  upLeft: "M167 457H292L321 529Q322 570 388 593L326 648L159 604Z",
+  upRight: "M846 448H748L699 526Q686 565 637 596L703 653L851 616Z",
+  head: "M180 160H855V528L721 535 Q685 579 624 594 Q510 630 393 593 Q333 578 302 533 L180 533Z",
+  torso: "M340 532H682 Q660 592 708 665 L757 769 V917H262V660L325 599Z",
+  left: "M180 522L325 540L366 589L312 653Q291 679 283 729L180 767Z",
+  right: "M846 521L693 539L650 584L679 646Q706 690 727 744L850 769Z",
+};
+function canvas() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 1024;
+  return c.getContext("2d", { willReadFrequently: true });
+}
+async function load(name) {
+  const img = new Image();
+  img.src = "/img/" + name + ".png";
+  await img.decode();
+  return img;
+}
+function material(src, mask) {
+  const c = canvas();
+  c.fillStyle = "#fff";
+  c.fill(new Path2D(masks[mask]));
+  c.globalCompositeOperation = "source-in";
+  c.drawImage(src, 0, 0);
+  const pixels = c.getImageData(0, 0, 1024, 1024),
+    d = pixels.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const peak = Math.max(d[i], d[i + 2]),
+      g = d[i + 1];
+    if (g < 65 || g < peak + 10) continue;
+    const coverage = Math.min(
+      1,
+      Math.max(0, (peak - 10) / 90),
+      Math.max(0, 1 - (g - peak) / 243),
+    );
+    d[i + 3] *= coverage;
+    const edge = 1 / Math.max(0.54, coverage);
+    d[i] *= edge;
+    d[i + 2] *= edge;
+    d[i + 1] = Math.min(peak * 0.88, g) * edge;
+  }
+  c.putImageData(pixels, 0, 0);
+  const tex = new T.CanvasTexture(c.canvas);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return new T.MeshLambertMaterial({ map: tex, alphaTest: 0.38 });
+}
+function face(base, feature, eyes, mouth, narrow = false) {
+  const c = canvas();
+  c.drawImage(base, 0, 0);
+  const patch = canvas();
+  patch.filter = "blur(6px)";
+  patch.fillStyle = "white";
+  patch.beginPath();
+  if (eyes)
+    for (const x of [430, 598]) {
+      patch.moveTo(x + 59, 436);
+      patch.ellipse(x, 436, 59, 48, 0, 0, 7);
+    }
+  if (mouth) {
+    patch.moveTo(626, 526);
+    patch.ellipse(516, 526, narrow ? 39 : 110, narrow ? 34 : 52, 0, 0, 7);
+  }
+  patch.fill();
+  patch.filter = "none";
+  patch.globalCompositeOperation = "source-in";
+  patch.drawImage(feature, 0, 0);
+  c.drawImage(patch.canvas, 0, 0);
+  return c.canvas;
+}
+function expressionGeometry(head) {
+  const g = head.geometry;
+  const jaw = g.attributes.position.clone(),
+    cheeks = jaw.clone();
+  const weights = head.userData.weights;
+  for (let i = 0; i < jaw.count; i++) {
+    const x = weights[i * 3] - 514,
+      y = weights[i * 3 + 1];
+    const chin = Math.exp(-((x / 95) ** 2 + ((y - 555) / 42) ** 2));
+    const cheek = Math.exp(
+      -(((Math.abs(x) - 115) / 58) ** 2 + ((y - 512) / 57) ** 2),
+    );
+    jaw.setY(i, jaw.getY(i) - chin * 22);
+    jaw.setZ(i, jaw.getZ(i) - chin * 14);
+    cheeks.setX(i, cheeks.getX(i) + Math.sign(x) * cheek * 15);
+    cheeks.setZ(i, cheeks.getZ(i) + cheek * 16);
+  }
+  g.morphAttributes.position = [jaw, cheeks];
+  head.updateMorphTargets();
+}
+// Register the open palm and closed paw to the same shoulder pivot.
+// Only the texture blends. The joint follows one continuous rotation.
+function palmBlend(arm, raised, d) {
+  const c = canvas(),
+    x = 512 + d * 177;
+  c.translate(x, 588);
+  c.rotate(d * 1.61);
+  c.drawImage(raised.map.image, -x, -588);
+  const palm = new T.CanvasTexture(c.canvas);
+  palm.colorSpace = T.SRGBColorSpace;
+  const blend = (arm.userData.blend = { value: 0 });
+  const mat = arm.material,
+    coat = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader) => {
+    coat(shader);
+    shader.uniforms.palm = { value: palm };
+    shader.uniforms.openHand = blend;
+    shader.fragmentShader =
+      "uniform sampler2D palm;uniform float openHand;\n" +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `
+    vec4 a=texture2D(map,vMapUv),b=texture2D(palm,vMapUv);
+    float coverage=mix(a.a,b.a,openHand);
+    vec3 cloth=mix(a.rgb*a.a,b.rgb*b.a,openHand)/max(.001,coverage);
+    diffuseColor*=vec4(cloth,coverage);
+   `,
+      );
+  };
+  raised.map.dispose();
+  raised.dispose();
+}
+export function makeMonster(scene) {
+  const root = new T.Group(),
+    rig = new T.Group();
+  scene.add(root);
+  root.add(rig);
+  rig.scale.setScalar(100 / 670);
+  rig.position.z = -24;
+  scene.add(new T.HemisphereLight(0xfffaff, 0xffefff, 2.94));
+  const lamp = new T.DirectionalLight(0xfff4de, 0.53);
+  lamp.position.set(5, 7, 6);
+  scene.add(lamp);
+  const fallback = new T.MeshLambertMaterial({ color: 0xc2a3da });
+  const head = sculpt(
+    rig,
+    [220, 207, 824, 623],
+    [514, 460, 89],
+    skull,
+    fallback,
+    4,
+  );
+  expressionGeometry(head);
+  const body = sculpt(
+    rig,
+    [260, 520, 766, 902],
+    [512, 890, 0],
+    torso,
+    fallback,
+  );
+  const arms = [-1, 1].map((d) =>
+    sculpt(
+      rig,
+      d < 0 ? [155, 500, 410, 786] : [615, 500, 869, 786],
+      [512 + d * 177, 588, 40],
+      limb(d),
+      fallback,
+    ),
+  );
+  const feet = [-1, 1].map((d) =>
+    sculpt(
+      rig,
+      d < 0 ? [294, 755, 462, 900] : [563, 755, 736, 900],
+      [512 + d * 136, 891, 0],
+      torso,
+      fallback,
+      4,
+    ),
+  );
+  const faces = {};
+  const { apply, uniforms } = coatMotion();
+  rig.visible = false;
+  Promise.all(["idle", "chew", "open", "burp"].map(load))
+    .then(([base, chew, open, burp]) => {
+      body.material = material(open, "torso");
+      const pads = material(base, "feet");
+      feet.forEach((foot) => (foot.material = pads));
+      arms[0].material = material(base, "left");
+      arms[1].material = material(base, "right");
+      faces.sleep = material(base, "head");
+      faces.chew = material(chew, "head");
+
+      faces.open = material(face(base, open, true, true), "head");
+      faces.laugh = material(face(base, open, false, true), "head");
+      faces.happy = faces.open;
+      faces.idle = material(face(base, open, true, false), "head");
+      faces.burp = material(
+        face(face(base, open, true, false), burp, false, true, true),
+        "head",
+      );
+      for (const m of new Set(Object.values(faces))) apply(m, "head");
+      apply(body.material, "torso");
+      arms.forEach((arm, i) => {
+        apply(arm.material, "arm");
+        palmBlend(arm, material(open, i ? "upRight" : "upLeft"), i ? 1 : -1);
+      });
+      rig.visible = true;
+    })
+    .catch(() => {
+      const placeholder = new T.Mesh(new T.SphereGeometry(36), fallback);
+      placeholder.position.y = 40;
+      root.add(placeholder);
+    });
+
+  const pickIdle = chooseIdle();
+  let last = 0,
+    next = 0,
+    action = -1,
+    began = -20;
+  const wave = pulse;
+  function animate(
+    pose,
+    time,
+    u,
+    x,
+    y,
+    still,
+    jig,
+    {
+      guest,
+      phase = 0,
+      trackX = 0,
+      trackY = 0,
+      tickle = "squeak",
+      side = 1,
+      meal = "bank",
+      burst = "fountain",
+      hatTap = -10,
+      typing = false,
+      listening = false,
+    } = {},
+  ) {
+    if (!rig.visible) return;
+    const delta = Math.max(0, time - last);
+    const a = still || !last ? 1 : 1 - Math.exp(-15 * (time - last));
+    last = time;
+    const follow = (o, k, v) => (o[k] += (v - o[k]) * a);
+    const t = still ? 0 : time,
+      sleep = pose === "sleep",
+      chew = pose === "chew",
+      open = pose === "open",
+      happy = pose === "happy",
+      burp = pose === "burp";
+    const beat = chew && !still && u < 3.2 ? Math.sin(phase * 2 * Math.PI) : 0;
+    const age = time - jig;
+    const reacting = !still && u < 0 && !listening && !typing;
+    const intensity = reacting ? wave(age, 1.45) : 0;
+    const shy = tickle === "shy" ? intensity : 0;
+    const flaps = tickle === "flap" ? intensity : 0;
+    const sway = tickle === "sway" ? intensity * Math.sin(age * 9) : 0;
+    const hiccups =
+      reacting && tickle === "hiccups"
+        ? wave(age, 0.54) + wave(age - 0.56, 0.66)
+        : 0;
+    const laugh =
+      tickle === "hiccups" ? hiccups : shy ? wave(age - 0.55, 0.84) : intensity;
+    const tick = laugh * Math.sin(age * (tickle === "squeak" ? 30 : 17));
+    const lean =
+      chew && !still && u < 3.2
+        ? Math.sin(phase * Math.PI) *
+          { lob: 0.125, bank: 0.045, zigzag: 0.16, swoop: 0.075, bounce: 0.1 }[
+            meal
+          ]
+        : 0;
+    const fly = guest && !still ? guest : null;
+    const watch = fly ? Math.min(1, fly.scale) : 0;
+    const manual = still || u >= 0 ? 0 : wave(time - hatTap, 1.1);
+    const quiet =
+      pose === "idle" &&
+      u < 0 &&
+      !typing &&
+      !listening &&
+      !still &&
+      !intensity &&
+      !guest &&
+      !manual;
+    if (!quiet || !next) {
+      next = t + 4 + Math.random() * 4;
+      action = -1;
+    } else if (t >= next) {
+      action = pickIdle();
+      began = t;
+      next = t + 7 + Math.random() * 7;
+    }
+    const elapsed = t - began;
+    const moment = gesture(action, elapsed);
+    uniforms.toes.value = moment.toes;
+    follow(uniforms.standing, "value", moment.stand);
+    const standing = (root.userData.standing = uniforms.standing.value);
+    const rise = standing * 109;
+    feet.forEach((foot, i) => {
+      const amount = T.MathUtils.smoothstep(standing, 0.18, 0.96);
+      foot.visible = amount > 0;
+      foot.position.x = (i * 2 - 1) * (136 - 39 * standing);
+      foot.position.z = 75;
+      foot.position.y = 22 * amount;
+      foot.scale.set(1.04 * amount, 0.82 * amount, 1);
+    });
+    follow(
+      uniforms.swing,
+      "value",
+      moment.bag + 0.18 * beat + 0.16 * tick + 0.28 * wave(u - 1.24, 0.58),
+    );
+
+    const tip = manual || (action === "tip" ? wave(elapsed, 1.75) : 0);
+    const stretch = action === "stretch" ? wave(elapsed, 2.65) : 0;
+    const curious = action === "curious" ? wave(elapsed, 2.1) : 0;
+    const hello = action === "wave" ? wave(elapsed, 2.4) : 0;
+    const focus = typing || listening;
+    const blink =
+      !still &&
+      pose === "idle" &&
+      (t % 4.83 < 0.14 || stretch > 0.62 || shy > 0.6);
+
+    const gulp = still ? 0 : wave(u - 1.21, 0.58);
+    const hiccup =
+      burp && !still
+        ? burst === "spiral"
+          ? wave(u - 3.7, 0.38) + 0.8 * wave(u - 4.1, 0.34)
+          : wave(u - 3.7, 0.52)
+        : 0;
+    head.material =
+      faces[
+        moment.face ??
+          (laugh > 0.14
+            ? flaps > 0.4
+              ? "open"
+              : "laugh"
+            : blink
+              ? "sleep"
+              : pose)
+      ];
+    uniforms.clockFur.value = t;
+    uniforms.wind.value = still
+      ? 0
+      : 0.67 +
+        moment.wind +
+        1.25 * laugh +
+        0.85 * Math.abs(beat) +
+        1.6 * hiccup +
+        0.6 * stretch;
+    uniforms.twitch.value = still
+      ? 0
+      : moment.ear +
+        tick +
+        beat * 0.52 +
+        wave(t % 6.2, 0.32) -
+        0.58 * wave((t % 6.2) - 0.24, 0.3) +
+        0.5 * hello;
+    uniforms.tip.value =
+      moment.hat +
+      tip +
+      beat * 0.14 +
+      tick * 0.2 +
+      hiccups * 0.7 +
+      hiccup * 0.4;
+    uniforms.belly.value = gulp + tick * 0.32 + hiccup;
+    const gaze = uniforms.glance.value;
+    follow(gaze, 0, still ? 0 : fly ? fly.x * 10 : open ? 12 * trackX : x * 8);
+    follow(
+      gaze,
+      1,
+      still
+        ? 0
+        : fly
+          ? (fly.y - 0.65) * 10
+          : open
+            ? trackY * 12
+            : focus || (u >= 0 && u < 1)
+              ? -4
+              : -y * 7,
+    );
+    follow(
+      head.rotation,
+      "z",
+      (sleep ? -0.165 : happy ? 0.075 : 0) +
+        moment.tilt +
+        0.019 * Math.sin(t * 1.7) +
+        tick * 0.07 +
+        side * sway * 0.21 +
+        shy * 0.17 * side +
+        lean +
+        (fly ? -0.25 * fly.x * watch : 0) +
+        curious * 0.19 -
+        tip * 0.12 +
+        (focus && !still ? 0.075 : 0),
+    );
+    follow(
+      head.rotation,
+      "y",
+      still || sleep
+        ? 0
+        : x * 0.24 +
+            0.03 * Math.sin(t) +
+            trackX * 0.38 +
+            (fly ? fly.x * 0.28 * watch : 0),
+    );
+    follow(
+      head.rotation,
+      "x",
+      sleep
+        ? 0.05
+        : open
+          ? -0.07
+          : burp
+            ? -0.12
+            : moment.nod +
+              beat * 0.092 +
+              (still
+                ? 0
+                : y * 0.095 -
+                  stretch * 0.14 +
+                  tip * 0.08 +
+                  (focus ? 0.07 : 0) -
+                  laugh * 0.1),
+    );
+    follow(
+      head.position,
+      "y",
+      431 +
+        rise +
+        moment.lift +
+        hiccups * 21 -
+        shy * 17 +
+        flaps * 11 +
+        beat * 7 +
+        tick * 13 +
+        stretch * 18 +
+        hiccup * 13 -
+        gulp * 8,
+    );
+    follow(
+      head.morphTargetInfluences,
+      0,
+      open
+        ? 0.7
+        : chew
+          ? 0.35 + 0.35 * beat
+          : burp
+            ? 0.35
+            : happy
+              ? 0.14 + 0.1 * Math.sin(t * 14)
+              : laugh * 0.5,
+    );
+    follow(
+      head.morphTargetInfluences,
+      1,
+      chew ? 0.68 + 0.32 * beat : laugh * 0.63,
+    );
+    arms.forEach((arm, i) => {
+      const d = i * 2 - 1;
+      const salute = i ? hello * (1.78 + 0.23 * Math.sin(elapsed * 15)) : 0;
+      const lift =
+        (open
+          ? 1.5 + trackX * d * 1.25
+          : happy
+            ? 1.61 + 0.1 * Math.sin(t * 5)
+            : 0.028 * Math.sin(t * 2) + beat * 0.09) +
+        moment.arm +
+        flaps * (1.94 + 0.32 * Math.sin(age * 20)) +
+        hiccups * (d === side ? 1.84 : 0.23) +
+        (d === side ? shy * 0.74 : 0) +
+        d * sway * 0.32 +
+        lean * d * 1.5 +
+        stretch * 2.02 +
+        salute +
+        tip * (i ? 2.16 : 0.12) -
+        laugh * (0.32 + 0.08 * Math.sin(age * 27));
+      const rub = moment.rub;
+      const adjust = i ? 0 : moment.bag;
+      const angle =
+        lift +
+        rub * (3.08 + 0.075 * Math.sin(elapsed * 16 + i)) -
+        0.33 * adjust;
+      // Critically damped angular spring preserves velocity at pose changes.
+      const dt = Math.min(0.1, delta),
+        frequency = rub ? 22 : 19;
+      const error = arm.rotation.z - d * angle;
+      const impulse = (arm.userData.velocity || 0) + frequency * error;
+      const decay = Math.exp(-frequency * dt);
+      arm.rotation.z = still
+        ? d * angle
+        : d * angle + (error + impulse * dt) * decay;
+      arm.userData.velocity = still
+        ? 0
+        : (impulse - frequency * (error + impulse * dt)) * decay;
+      arm.position.y =
+        303 + rise + rub * (15 + 9 * Math.sin(elapsed * 14 + i)) + adjust * 13;
+      arm.position.z = 40 + rub * 100 + adjust * 67;
+      arm.scale.set(1 + rub * 0.26, 1 + rub * 0.23, 1);
+      arm.userData.blend.value = T.MathUtils.smoothstep(
+        Math.abs(arm.rotation.z),
+        0.46,
+        1.46,
+      );
+      follow(arm.rotation, "x", laugh * -0.17 - 0.025);
+      arm.scale.x += stretch * 0.19 + (i ? 0.33 * tip : 0);
+    });
+    return moment.props;
+  }
+  return { root, animate };
+}

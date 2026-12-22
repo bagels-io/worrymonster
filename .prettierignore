@@ -1,8 +1,0 @@
-.next
-node_modules
-data
-playwright-report
-test-results
-package-lock.json
-src/components/ui
-next-env.d.ts
