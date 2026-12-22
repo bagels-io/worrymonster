@@ -566,8 +566,8 @@ function drawFrame(ms) {
   );
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
   const shake = still ? 0 : clamp(1 - (u - 3.7) * 3) * (u >= 3.7 ? 9 : 0);
-  cam.position.x = still ? 0 : X * 9 + shake * Math.sin(t * 100);
-  cam.position.y = still ? 0 : Y * 8 + shake * Math.cos(t * 120);
+  cam.position.x = shake * Math.sin(t * 100);
+  cam.position.y = shake * Math.cos(t * 120);
   if (paper) {
     if (u >= 1.4) {
       scene.remove(paper);
