@@ -149,9 +149,6 @@
       background: none;
       box-shadow: none;
     }
-    &:not([data-state="sleep"]) i {
-      display: none;
-    }
     main {
       position: absolute;
       bottom: 9%;

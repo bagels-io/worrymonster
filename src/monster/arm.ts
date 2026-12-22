@@ -8,6 +8,20 @@ export const REST = [
   [-0.55, -0.835, 142],
   [0.56, -0.83, 146],
 ];
+// The elbow: how far down the arm, how far off the line above (the drawn arms
+// bow outwards), and from there to the fingers.
+export const ELBOW = 0.46,
+  BOW = [-26, 13],
+  FOREARM = 108;
+// Where the elbow is from the shoulder (y up), once the arm has turned and stretched.
+export function elbowAt(i: number, turned = 0, long = 1, wide = 1): [number, number] {
+  const [ax, ay, length] = REST[i],
+    s = length * ELBOW * long,
+    off = BOW[i] * wide,
+    x = ax * s - ay * off,
+    y = ay * s + ax * off;
+  return [x * Math.cos(turned) - y * Math.sin(turned), x * Math.sin(turned) + y * Math.cos(turned)];
+}
 // The upper arm stays straight and the rest bends along an arc.
 export const BEND = 0.16;
 // Furthest each paw may stretch or tuck in to touch something.
@@ -40,4 +54,15 @@ export function reachFor(i: number, curl: number, x: number, y: number, past = 3
   while (turn <= 3.9 - 2 * Math.PI) turn += 2 * Math.PI;
   const far = Math.hypot(x, y) / Math.hypot(px, py);
   return [turn, Math.min(LONG, Math.max(SHORT, far))];
+}
+
+// Folding at the elbow: the turn and stretch of the forearm that put the paw on
+// a point given from the elbow. It always folds in front of him, never outwards.
+export function foldTo(i: number, x: number, y: number): [number, number] {
+  const d = i * 2 - 1,
+    [ax, ay] = REST[i];
+  let turn = d * (Math.atan2(y, x) - Math.atan2(ay, ax));
+  while (turn > 0.8) turn -= 2 * Math.PI;
+  while (turn <= 0.8 - 2 * Math.PI) turn += 2 * Math.PI;
+  return [turn, Math.min(1.7, Math.max(0.8, Math.hypot(x, y) / FOREARM))];
 }

@@ -1,6 +1,6 @@
 import * as T from "three";
 import data from "./rig.json";
-import { BEND, REST, SHOULDER } from "./arm";
+import { BEND, elbowAt, REST, SHOULDER } from "./arm";
 
 // The character is a stack of soft-edged layers cut from the reference art
 // (see art/build.py). Every vertex keeps its art coordinate, so bending the
@@ -101,6 +101,10 @@ vec3 place(vec2 q, float z) {
     mid = vec2(start + sin(a1) / k, (1. - cos(a1)) / k) + past * vec2(cos(a1), sin(a1));
     mid += off * vec2(-sin(a1), cos(a1));
   }
+#ifdef FORE
+  // Folded over, the outside of the arm becomes the top, so the light stays right.
+  mid.y = -mid.y;
+#endif
   v.xy = mid.x * axis.xy + mid.y * across;
 #else
   v.xy *= stretch;
@@ -114,6 +118,10 @@ vec3 place(vec2 q, float z) {
 }
 vec3 face(vec2 slope) {
   vec3 n = normalize(vec3(-slope, 1.));
+#ifdef FORE
+  vec2 across = vec2(-axis.y, axis.x);
+  n.xy -= 2. * dot(n.xy, across) * across;
+#endif
   float c = cos(turn.x), t = sin(turn.x);
   n.yz = vec2(c * n.y - t * n.z, t * n.y + c * n.z);
   c = cos(turn.y); t = sin(turn.y);
@@ -135,6 +143,19 @@ vec3 lit(vec3 c, vec3 n, float edge) {
   col += (c * .5 + .12) * vec3(.42, .58, 1.) * back * smoothstep(-.15, .75, dot(n.xy, vec2(-.62, .78))) * 1.15 * moon;
   col += (c * .7 + .06) * vec3(1., .52, .24) * back * smoothstep(.05, .85, dot(n.xy, vec2(.95, -.05))) * .62 * lamp;
   return col * dim;
+}`;
+
+// A folded arm is drawn as two pieces that overlap in a round elbow.
+const joint = /* glsl */ `
+uniform vec2 elbow;
+uniform float cut;
+float kept(vec2 p) {
+  vec2 v = vec2(p.x - elbow.x, elbow.y - p.y);
+  float s = dot(v, axis.xy), off = dot(v, vec2(-axis.y, axis.x));
+#ifdef FORE
+  s = -s;
+#endif
+  return 1. - cut * smoothstep(44., 58., length(vec2(max(0., s), off * smoothstep(-4., 14., s))));
 }`;
 
 const layerVertex = /* glsl */ `
@@ -159,6 +180,8 @@ varying vec3 normalW, at;
 #ifdef PALM
 uniform vec4 palmBox, palmFrame;
 uniform float palm;
+uniform vec3 axis;
+${joint}
 #endif
 ${light}
 vec2 spot(vec4 b, vec4 f, vec2 p) { return (b.xy + clamp(p - f.xy, vec2(-4.), b.zw + 4.)) / sheet; }
@@ -255,9 +278,11 @@ void main() {
   float a = cover(box, frame, p);
 #ifdef PALM
   float a2 = cover(palmBox, palmFrame, p);
-  float both = mix(a, a2, palm);
-  c = mix(c * a, paint(palmBox, palmFrame, p) * a2, palm) / max(.004, both);
-  a = both;
+  // Half way round, the paw is as big as both drawings, never see-through.
+  a *= 1. - smoothstep(.55, .95, palm);
+  a2 *= smoothstep(.05, .45, palm);
+  c = mix(c * a, paint(palmBox, palmFrame, p) * a2, palm) / max(.004, mix(a, a2, palm));
+  a = max(a, a2) * kept(art);
 #endif
   float gloss = 0.;
 #ifdef HEAD
@@ -329,6 +354,9 @@ uniform vec4 palmBox, palmFrame;
 uniform float palm;
 #endif
 ${place}
+#ifdef PALM
+${joint}
+#endif
 ${light}
 #ifdef BODY
 uniform vec4 armA, armB;
@@ -346,6 +374,12 @@ vec4 pick(vec4 b, vec4 f, vec2 p) {
 void main() {
   float s = position.y, seed = bulge.w;
   vec2 dir = vec2(cos(root.z), sin(root.z));
+#ifdef FORE
+  // The coat turns the corner with the elbow.
+  vec2 away = root.xy - elbow;
+  float behind = -dot(vec2(away.x, -away.y), axis.xy);
+  dir = normalize(mix(dir, normalize(away + 1e-3), smoothstep(-30., 26., behind)));
+#endif
   float len = root.w;
   float beat = time * (1.5 + seed * .9) + root.x * .017 + root.y * .011;
   vec2 breeze = wind * (.55 + .45 * sin(beat) + .3 * sin(beat * 2.3 + seed * 6.));
@@ -382,6 +416,7 @@ void main() {
   // No loose strands around the pads of a turned palm.
   vec2 arm = root.xy - pivot.xy;
   c.a *= 1. - palm * smoothstep(.66, .84, dot(vec2(arm.x, -arm.y), axis.xy) / axis.z);
+  c.a *= kept(root.xy);
 #endif
   float r = length(bulge.yz);
   col = lit(col, n, smoothstep(.35, 1.15, r) * (.35 + .65 * s));
@@ -526,6 +561,10 @@ export function makeRig() {
     chin: v3(0, 330, 0),
     seated: f1(1),
   };
+  const elbow = (i: number): [number, number] => {
+    const [x, y] = elbowAt(i);
+    return [SHOULDER[i][0] + x, SHOULDER[i][1] - y];
+  };
   const limb = (i: number) => ({
     ...bone(SHOULDER[i][0], SHOULDER[i][1], 40),
     axis: v3(REST[i][0], REST[i][1], REST[i][2]),
@@ -535,8 +574,12 @@ export function makeRig() {
     palmFrame: v4([...data.layers[i ? "palmR" : "palmL"].from.slice(0, 2), 0, 0]),
     drag: v2(),
     fade: f1(1),
+    elbow: v2(...elbow(i)),
+    cut: f1(),
   });
+  const forearm = (i: number) => ({ ...limb(i), ...bone(...elbow(i), 90) });
   const arms = [limb(0), limb(1)],
+    fores = [forearm(0), forearm(1)],
     stands = [limb(0), limb(1)];
   const leg = (i: number) => ({
     ...bone(i ? 648 : 380, 891, 130),
@@ -599,7 +642,7 @@ export function makeRig() {
     }
     parts.forEach((m, i) => {
       m.frustumCulled = false;
-      m.renderOrder = order + i;
+      m.renderOrder = order + i * 0.4;
       group.add(m);
     });
     meshes[name] = parts;
@@ -611,6 +654,7 @@ export function makeRig() {
   feet.forEach((name, i) => add(name, name, legs[i], ["LEG"], { order: 14, fur: true, step: 8 }));
   add("bag", "bag", bag, [], { order: 16, step: 20 });
   paws.forEach((name, i) => add(name, name, arms[i], ["LIMB", "PALM"], { order: 18, fur: true }));
+  paws.forEach((name, i) => add("fore" + i, name, fores[i], ["LIMB", "PALM", "FORE"], { order: 19, fur: true }));
   add("head", "head", face, ["HEAD"], { order: 20, fur: true, step: 5 });
   add("hat", "hat", hat, ["HAT"], { order: 22, step: 10 });
 
@@ -671,7 +715,7 @@ export function makeRig() {
     meshes[name].forEach((m) => (m.visible = on));
   }
   function order(name: string, n: number) {
-    meshes[name].forEach((m, i) => (m.renderOrder = n + i));
+    meshes[name].forEach((m, i) => (m.renderOrder = n + i * 0.4));
   }
   return {
     group,
@@ -683,6 +727,7 @@ export function makeRig() {
     hat: hat.hat.value,
     body,
     arms,
+    fores,
     stands,
     legs,
     bag,

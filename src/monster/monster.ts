@@ -1,7 +1,7 @@
 import * as T from "three";
 import { gesture, chooseIdle, sleepYawnClock, type Gesture, type Prop } from "./idle";
 import { fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
-import { reachFor, SHOULDER, wrist } from "./arm";
+import { elbowAt, foldTo, FOREARM, reachFor, REST, SHOULDER, wrist } from "./arm";
 import { makeRig } from "./rig";
 import { approach, blinker, clamp, drift, hold, mix, smooth, speech, spring, type Track } from "./motion";
 
@@ -45,7 +45,7 @@ export function makeMonster(scene: T.Scene) {
     placeholder.position.y = 40;
     root.add(placeholder);
   });
-  const { head, face, body, arms, stands, legs, bag, shared } = rig;
+  const { head, face, body, arms, fores, stands, legs, bag, shared } = rig;
   const s = {
     yaw: spring(1.75, 0.78),
     pitch: spring(2.2, 0.68),
@@ -185,7 +185,7 @@ export function makeMonster(scene: T.Scene) {
       curlL = g.curl - 0.1,
       curlR = g.curl - 0.1,
       reachL = 0,
-      reachR = 0,
+      reachR = g.lips,
       hugL = 0,
       hugR = 0,
       earL = g.earL,
@@ -765,42 +765,82 @@ export function makeMonster(scene: T.Scene) {
         hug = clamp((i ? s.hugR : s.hugL).to(i ? hugR : hugL, dt));
       const tipping = i ? tip : 0,
         patting = i ? 0 : clamp(adjust, -0.4, 1.2);
+      // Paws that come right in to him fold at the elbow: how much, how far the
+      // upper arm swings out for it, and where the paw goes.
+      const circle = elapsed * 15 + i * 2,
+        pat = Math.sin(time * 7);
+      const folds: [number, number, [number, number]][] = [
+        [across, -0.12, [lips[0] + d * 34, lips[1] + 14]],
+        [hug, -0.16, rig.carried(512 + d * (92 + 7 * pat), 716 - 5 * pat)],
+        [rub, 0.72, rig.onHead(514 + d * (98 + 7 * Math.cos(circle)), 456 + 6 * Math.sin(circle), 130)],
+        [tipping, 1.95, brim],
+      ];
+      const total = across + hug + rub + tipping,
+        fold = Math.min(1, total),
+        mean = (pick: (f: (typeof folds)[number]) => number) =>
+          folds.reduce((sum, f) => sum + f[0] * pick(f), 0) / Math.max(total, 0.001);
       const bent = curl.to(
-        clamp((i ? curlR : curlL) - 0.055 * V(moving), -1, 1) * (1 - brace) -
-          1.25 * across -
-          0.6 * hug +
-          0.5 * tipping -
-          0.12 * brace,
+        clamp((i ? curlR : curlL) - 0.055 * V(moving), -1, 1) * (1 - brace) * (1 - fold) - 0.12 * brace,
         dt,
       );
       const at = rig.carried(SHOULDER[i][0], SHOULDER[i][1]);
       const x = at[0] + jitter * 0.7,
-        y = at[1] + 13 * rub + 9 * patting + 34 * tipping - 14 * hug - 22 * brace + s.lift.x * 0.25 * (1 - brace);
+        y = at[1] + 9 * patting - 22 * brace + s.lift.x * 0.25 * (1 - brace);
       let want = (i ? armR : armL) - 0.42 * patting,
-        far = 1 + 0.24 * rub;
-      want = mix(want, 3.08 + 0.09 * Math.sin(elapsed * 15 + i * 2), rub);
+        far = 1 + 0.25 * tipping;
+      want = mix(
+        want,
+        mean((f) => f[1]),
+        fold,
+      );
       const touch = (k: number, [px, py]: [number, number]) => {
         if (k < 0.002) return;
         const [turn, reach] = reachFor(i, d * bent * 1.35, px - x, py - y);
         want = mix(want, turn, k);
         far = mix(far, reach, k);
       };
-      const rubbing = 6 * Math.sin(time * 7);
-      touch(hug, rig.carried(512 + d * (76 + rubbing), 706 - rubbing));
       touch(brace, [d * 118 + s.sway.x * 0.2, 22]);
-      touch(across, [lips[0] + d * 16, lips[1]]);
-      touch(tipping, brim);
       angle.to(want, dt);
-      arm.move.value.set(x - (SHOULDER[i][0] - 512), y - (891 - SHOULDER[i][1]), 60 * rub + 50 * patting);
+      arm.move.value.set(x - (SHOULDER[i][0] - 512), y - (891 - SHOULDER[i][1]), 50 * patting);
       // Longer reaches come from the arm more than from the paw.
       arm.stretch.value.set(1 + (far - 1) * 0.55, far);
       arm.turn.value.set(0, 0, d * angle.x - s.sway.x * 0.0009);
       arm.curl.value = d * bent * 1.35;
-      arm.palm.value = smooth(angle.x, 0.5, 1.4) * (1 - tipping);
+      arm.palm.value = smooth(angle.x, 0.75, 1.35) * (1 - tipping);
       arm.drag.value.set(s.dragX.x * 0.7 - 0.03 * d * V(moving), s.dragY.x * 0.7);
-      rig.order(moving, angle.x > 1.2 || across > 0.35 ? 24 : 18);
+      rig.order(moving, angle.x > 1.2 && !fold ? 24 : 18);
       const [handX, handY] = wrist(i, arm.turn.value.z, arm.curl.value, far);
-      paws.push([x, y, x + handX, y + handY]);
+      let from = [x, y],
+        to = [x + handX, y + handY];
+
+      const fore = fores[i],
+        reveal = smooth(fold, 0.02, 0.16);
+      arm.cut.value = fore.cut.value = reveal;
+      rig.show("fore" + i, fold > 0.02);
+      if (fold > 0.02) {
+        const [ax, ay] = REST[i],
+          bend = elbowAt(i, arm.turn.value.z, far, arm.stretch.value.x);
+        const ex = x + bend[0],
+          ey = y + bend[1];
+        const px = mean((f) => f[2][0]),
+          py = mean((f) => f[2][1]);
+        const [turn, reach] = foldTo(i, px - ex, py - ey);
+        // Part way he brings the paw towards us, so the arm looks shorter.
+        const swing = mix(angle.x + bent, turn, fold),
+          length2 = mix(far, reach, fold) * (1 - 0.22 * Math.sin(Math.PI * fold));
+        fore.move.value.set(ex - (fore.pivot.value.x - 512), ey - (891 - fore.pivot.value.y), 70 * fold);
+        fore.stretch.value.set(1 + (length2 - 1) * 0.4, length2);
+        fore.turn.value.set(0, 0, d * swing);
+        fore.palm.value = arm.palm.value * (1 - fold);
+        fore.drag.value.copy(arm.drag.value);
+        fore.fade.value = smooth(fold, 0.02, 0.1);
+        // In front of his face, but under his chin when the paw is on his tummy.
+        rig.order("fore" + i, across + rub + tipping > hug ? 24 : 19);
+        const roll = Math.atan2(ay, ax) + d * swing;
+        from = [mix(x, ex, fold), mix(y, ey, fold)];
+        to = [ex + Math.cos(roll) * FOREARM * length2, ey + Math.sin(roll) * FOREARM * length2];
+      }
+      paws.push([...from, ...to]);
     });
     body.armA.value.set(paws[0][0], paws[0][1] - 10, paws[0][2] + 5, paws[0][3] - 10);
     body.armB.value.set(paws[1][0], paws[1][1] - 10, paws[1][2] + 5, paws[1][3] - 10);

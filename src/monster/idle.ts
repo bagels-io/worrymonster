@@ -43,6 +43,7 @@ const rest = () => ({
   stand: 0,
   brace: 0,
   rub: 0,
+  lips: 0,
   yawn: 0,
   bag: 0,
   tip: 0,
@@ -277,7 +278,10 @@ export function gesture(name: Gesture | null, t: number) {
       p.tilt = -0.12 * arc;
       p.nod = 0.1 * pucker - 0.08 * wave(0.9, 0.7);
       p.lift = 6 * wave(0.85, 0.5);
-      p.armR = 0.5 * hold(t, 0.5, 2.1, 0.4);
+      // Paw to his lips, then the kiss goes out with it.
+      p.lips = hold(t, 0.1, 1.2, 0.42, 0.3);
+      p.armR = 1.15 * hold(t, 0.92, 2.5, 0.34, 0.6);
+      p.curl = 0.35 * hold(t, 0.92, 2.3, 0.3);
       p.smile = 0.5 * wave(1.4, 2.2);
       p.pupil = 0.5 * arc;
       if (f > 0 && f < 1)
