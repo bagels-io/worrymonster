@@ -299,6 +299,7 @@ $("#feed").onclick = () => {
     3,
     32,
   );
+  paper.noteHeight = r.height;
   const stock = paper.material;
   paper.material = new T.MeshStandardMaterial({
     map: stock.map,
@@ -603,7 +604,7 @@ function drawFrame(ms) {
         const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
         const sheet = [
           x * w * (1 - 0.46 * fold),
-          y * 118 * (1 - 0.2 * fold),
+          y * paper.noteHeight * (1 - 0.2 * fold),
           ridge * 31 + lift * 16 * (x * x + y * y),
         ];
         for (let h = 0; h < 3; h++)
