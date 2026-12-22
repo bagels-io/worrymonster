@@ -1,6 +1,7 @@
 import { pulse, shuffleBag } from "./surprises";
 import { hold, smooth } from "./motion";
 export const gestures = [
+  "twirl",
   "stand",
   "rub",
   "adjust",
@@ -59,6 +60,8 @@ export function sleepYawnClock(random = Math.random) {
 // and everything else runs from 0 to 1. The springs in monster.js turn these
 // targets into weight, overlap and follow-through.
 const rest = () => ({
+  /** Whole turns on the spot. */
+  spin: 0,
   stand: 0,
   step: 0,
   brace: 0,
@@ -103,9 +106,18 @@ const rest = () => ({
   lookY: 0,
   props: [] as Prop[],
 });
+/** How long a routine takes, in seconds. */
+export const lasts = (name: Gesture | null) => (name === "twirl" ? 8 : 4);
+// From 0 to 1 at a steady pace, easing in and out over `ease` seconds.
+function glide(t: number, from: number, to: number, ease: number) {
+  const x = Math.min(to - from, Math.max(0, t - from)),
+    long = to - from,
+    ramp = (u: number) => (u <= 0 ? 0 : u < ease ? (u * u) / (2 * ease) : u - ease / 2);
+  return (ramp(x) - (x > long - ease ? (x - long + ease) ** 2 / (2 * ease) : 0)) / (long - ease);
+}
 export function gesture(name: Gesture | null, t: number) {
   const p = rest();
-  if (t < 0 || t > 4) return p;
+  if (t < 0 || t > lasts(name)) return p;
   const wave = (start: number, duration: number) => pulse(t - start, duration);
   const prop = (symbol: string, x: number, y: number, size: number, opacity = 1, rotation = 0, at?: Spot) =>
     p.props.push({ symbol, x, y, size, opacity, rotation, at });
@@ -139,6 +151,40 @@ export function gesture(name: Gesture | null, t: number) {
       p.wide = 0.2;
       p.belly = 0.5 * wave(3.66, 0.34);
       look(0, 0.8, Math.min(1, p.brace));
+      break;
+    }
+    case "twirl": {
+      // Up on his feet, a wind-up, one slow turn so we can see all of him, a
+      // quick one for fun, then a big stretch: ta-da!
+      const push = wave(0, 0.92),
+        settle = wave(7.06, 0.92),
+        windup = hold(t, 0.98, 1.5, 0.34, 0.24),
+        slow = glide(t, 1.36, 4.5, 0.5),
+        fast = glide(t, 4.36, 5.56, 0.42),
+        going = hold(t, 1.4, 5.5, 0.4, 0.36),
+        tada = hold(t, 5.46, 7, 0.24, 0.42),
+        trot = Math.sin(t * 11);
+      p.spin = slow + fast;
+      p.brace = push + settle;
+      p.stand = smooth(t, 0.42, 1) * (1 - smooth(t, 7.22, 7.86));
+      p.turn = -0.3 * windup;
+      p.lean = -9 * windup;
+      p.step = 0.8 * trot * going;
+      p.lift = -20 * push - 16 * settle + 3 * Math.abs(trot) * going + 16 * tada;
+      p.squash = -0.06 * push - 0.05 * settle - 0.05 * windup + 0.02 * going - 0.09 * wave(5.36, 0.3) + 0.075 * tada;
+      p.tilt = -0.06 * windup + 0.05 * Math.sin(t * 4) * going + 0.05 * tada;
+      p.nod = 0.15 * push + 0.12 * settle - 0.1 * tada;
+      p.armL = (1.02 + 0.12 * Math.sin(t * 5)) * going + 1.62 * tada - 0.1 * windup;
+      p.armR = (1.02 - 0.12 * Math.sin(t * 5)) * going + 1.62 * tada + 0.2 * windup;
+      p.curl = 0.22 * going + 0.3 * tada;
+      p.smile = 0.35 * smooth(t, 0.8, 1.3) * (1 - smooth(t, 7, 7.6)) + 0.25 * tada;
+      p.jaw = 0.22 * going + 0.55 * tada;
+      p.brow = 0.6 * windup + 0.4 * going + 0.6 * tada;
+      p.lids = p.joy = hold(t, 5.66, 6.9, 0.2);
+      p.earL = p.earR = 0.5 * going;
+      p.wind = 0.8 * going;
+      p.belly = 0.5 * wave(5.5, 0.34) + 0.5 * wave(7.66, 0.3);
+      look(0, 0, going);
       break;
     }
     case "rub": {

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { gesture, chooseIdle, sleepYawnClock, type Gesture, type Prop } from "./idle";
+import { gesture, chooseIdle, lasts, sleepYawnClock, type Gesture, type Prop } from "./idle";
 import { breath as blowing, fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
 import { elbowAt, foldTo, FOREARM, reachFor, REST, SHOULDER, wrist } from "./arm";
 import { makeRig } from "./rig";
@@ -116,6 +116,9 @@ export function makeMonster(scene: T.Scene) {
     loud = 0,
     emphasis = 0,
     breathPhase = 0,
+    facing = 0,
+    whirl = 0,
+    twirled = false,
     kicked: Record<string, boolean> = {};
   // Fire a one-off push the first time a moment is reached.
   const once = (key: string, ready: boolean, push: () => void) => {
@@ -175,16 +178,38 @@ export function makeMonster(scene: T.Scene) {
     const act = !still && (idle || happy) && !listening && !typing && !fixing && age > 1.6 ? now.act : null;
     const quiet = reacting && !now.act && since > 2.2 && age > 1.9 && !guest && !fixing && time - typed > 1.6;
     if (!quiet || !next) {
-      next = t + 3.2 + random() * 3.6;
+      // Showing off his new coat from every side comes first.
+      next = t + (twirled ? 3.2 + random() * 3.6 : 1.4);
       action = null;
     } else if (t >= next) {
-      action = pickIdle();
+      action = twirled ? pickIdle() : "twirl";
       began = t;
-      next = t + 6.4 + random() * 5.5;
+      next = t + lasts(action) + 2.4 + random() * 5.5;
     }
     const elapsed = t - began;
+    twirled ||= action === "twirl" && elapsed > 3;
     const yawnAge = sleepYawn(sleep && !still, t);
     const g = yawnAge !== null ? gesture("yawn", yawnAge) : act ? gesture(act.name, act.t) : gesture(action, elapsed);
+
+    // ---------------------------------------------------------------- a twirl
+    // Turns come from the routine. If something else comes up half way, he
+    // hurries round to face us again before he sits down for it.
+    const full = Math.PI * 2,
+      before = facing;
+    if (still) facing = whirl = 0;
+    else {
+      if (g.spin) facing = g.spin * full;
+      else if (facing % full) {
+        const left = full - (facing % full);
+        facing += Math.min(left, clamp(left * 5, 1.2, 9) * dt);
+        if (left < 0.001 || full - (facing % full) < 0.001) facing = 0;
+      }
+      whirl = approach(whirl, facing ? clamp((facing - before) / dt, -12, 12) : 0, 14, dt);
+      if (!g.spin) facing %= full;
+    }
+    rig.whirl(facing, whirl);
+    const front = shared.facing.value.x,
+      away = 1 - smooth(front, 0.8, 0.97);
 
     // ------------------------------------------------------------ resting body
     const calm = still ? 0 : 1;
@@ -228,10 +253,10 @@ export function makeMonster(scene: T.Scene) {
       worry = g.worry,
       pupil = 0.45 + g.pupil,
       tremble = 0;
-    const rub = g.rub,
-      adjust = Math.max(g.bag, bagFix.reach),
-      tip = Math.max(g.tip, hatFix.reach),
-      brace = still ? 0 : g.brace;
+    const rub = g.rub * (1 - away),
+      adjust = Math.max(g.bag, bagFix.reach) * (1 - away),
+      tip = Math.max(g.tip, hatFix.reach) * (1 - away),
+      brace = still ? 0 : g.brace * (1 - away);
 
     // ----------------------------------------------------------------- attention
     // Look at the pointer, with the small restless darts real eyes make.
@@ -721,7 +746,7 @@ export function makeMonster(scene: T.Scene) {
 
     // ------------------------------------------------- springs carry the weight
     const blinking = sleep || still || lids > 0.8 ? 0 : blink(t);
-    const roam = follow * (sleep ? 0 : 1);
+    const roam = follow * (sleep ? 0 : 1) * (1 - away);
     yaw += lookX * 0.2 * roam;
     pitch += lookY * 0.105 * roam;
     roll -= lookX * 0.028 * roam;
@@ -733,7 +758,7 @@ export function makeMonster(scene: T.Scene) {
     s.lift.to(lift, dt);
     s.sway.to(sway, dt);
     s.squash.to(squash, dt);
-    s.stand.to(g.stand, dt);
+    s.stand.to(Math.max(g.stand, away), dt);
     const stand = clamp(s.stand.x),
       rise = stand * 109;
     s.belly.to(g.belly, dt);
@@ -838,15 +863,15 @@ export function makeMonster(scene: T.Scene) {
         moving = i ? "armR" : "armL";
       const angle = s[moving],
         curl = i ? s.curlR : s.curlL;
-      const across = clamp((i ? s.reachR : s.reachL).to(i ? reachR : reachL, dt)),
-        hug = clamp((i ? s.hugR : s.hugL).to(i ? hugR : hugL, dt));
+      const across = clamp((i ? s.reachR : s.reachL).to((i ? reachR : reachL) * (1 - away), dt)) * (1 - away),
+        hug = clamp((i ? s.hugR : s.hugL).to((i ? hugR : hugL) * (1 - away), dt)) * (1 - away);
       const tipping = i ? tip : 0,
         patting = i ? 0 : clamp(adjust, -0.4, 1.2);
       // Paws that come right in to him fold at the elbow: how much, how far the
       // upper arm swings out for it, and where the paw goes.
       const circle = elapsed * 15 + i * 2,
         pat = Math.sin(time * 7);
-      const folds: [number, number, [number, number]][] = [
+      const folds: [number, number, number[]][] = [
         [across, -0.12, [lips[0] + d * 34, lips[1] + 14]],
         [hug, -0.16, rig.carried(512 + d * (92 + 7 * pat), 716 - 5 * pat)],
         [
@@ -938,8 +963,10 @@ export function makeMonster(scene: T.Scene) {
     body.seated.value = 1 - stand;
 
     const strap = rig.carried(346, 652);
-    bag.move.value.set(strap[0] + 166, strap[1] - 239 + 6 * adjust, 0);
-    bag.turn.value.set(0, 0, s.bag.x - s.sway.x * 0.0009 + 0.44 * bagFix.knock);
+    // It swings out and round to his side as he goes.
+    const swung = smooth(Math.abs(whirl), 0, 7);
+    bag.move.value.set(strap[0] + 166 - 26 * away - 14 * swung, strap[1] - 239 + 6 * adjust + 16 * swung, -8 * away);
+    bag.turn.value.set(0, -0.75 * away, s.bag.x - 0.3 * swung - s.sway.x * 0.0009 + 0.44 * bagFix.knock);
     const tuck = smooth(stand, 0.1, 0.5);
     legs.forEach((leg, i) => {
       const d = i * 2 - 1;
@@ -978,13 +1005,16 @@ export function makeMonster(scene: T.Scene) {
     stance.sway = s.sway.x / 670;
     stance.squash = squeeze;
     const place = (x: number, y: number, z: number): [number, number] => {
-      const [a, b] = rig.onHead(x, y, z);
-      return [a / 670, b / 670];
+      const [a, b, c] = rig.onHead(x, y, z);
+      return [(a * front + c * shared.facing.value.y) / 670, b / 670];
     };
     stance.nose = place(512, 470, 150);
     stance.horns = [place(341, 274, 20), place(712, 290, 20)];
     stance.ears = [place(262, 440, 10), place(766, 440, 10)];
-    stance.mouth = [(2 + head.move.value.x + mx) / 670, (313 + head.move.value.y + my) / 670];
+    stance.mouth = [
+      ((2 + head.move.value.x + mx) * front + mz * shared.facing.value.y) / 670,
+      (313 + head.move.value.y + my) / 670,
+    ];
     return g.props;
   }
   function light({ lamp, moon, dim }: { lamp: number; moon: number; dim: number }) {

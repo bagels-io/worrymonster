@@ -1,11 +1,16 @@
 import * as T from "three";
+import { smooth } from "./motion";
 import data from "./rig.json";
 import { BEND, elbowAt, REST, SHOULDER } from "./arm";
+import { solidFur, solidGeometry, solids } from "./solid";
 
 // The character is a stack of soft-edged layers cut from the reference art
 // (see art/build.py). Every vertex keeps its art coordinate, so bending the
 // mesh, painting the face and growing the fur all share one frame: art pixels
 // with the seat at [512, 891]. The rig itself is y-up around that seat.
+// Layers only have a front, so when he twirls they hand over to rounded shapes
+// (see solid.ts) that move the same way and wear the same art, with the plain
+// coat on every side that was never drawn.
 const SEAT = [512, 891];
 type Layer = "head" | "hat" | "body" | "bag" | "armL" | "armR" | "legL" | "legR";
 type Depth = (x: number, y: number) => number;
@@ -27,7 +32,8 @@ const depths: Record<Layer, Depth> = {
 
 const place = /* glsl */ `
 uniform vec3 pivot, move, turn;
-uniform vec2 stretch;
+uniform vec2 stretch, facing;
+uniform float inset;
 vec2 spin(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 #ifdef HEAD
 uniform vec3 brow;
@@ -49,6 +55,8 @@ uniform float curl;
 #ifdef LEG
 uniform vec2 toes;
 #endif
+// The whole of him, turned round where he stands.
+vec2 whirled(vec2 v) { return vec2(facing.x * v.x + facing.y * v.y, facing.x * v.y - facing.y * v.x); }
 vec3 place(vec2 q, float z) {
 #ifdef HEAD
   float d = q.x - 514., ax = abs(d), s = d < 0. ? -1. : 1.;
@@ -78,6 +86,9 @@ vec3 place(vec2 q, float z) {
   float w = exp(-dot(k, k));
   q.x += (q.x - 512.) * (breath * .022 * h + belly * .075 * w) + sway * h * h + jiggle.x * w;
   q.y -= breath * 6. * h + jiggle.y * w;
+#ifdef SOLID
+  w *= smoothstep(-20., 60., z);
+#endif
   z += (breath * 9. + belly * 30.) * w;
 #endif
 #ifdef LEG
@@ -114,10 +125,11 @@ vec3 place(vec2 q, float z) {
   c = cos(turn.y); t = sin(turn.y);
   v.xz = vec2(c * v.x + t * v.z, c * v.z - t * v.x);
   v.xy = spin(v.xy, turn.z);
-  return v + vec3(pivot.x - 512., 891. - pivot.y, pivot.z) + move;
+  v += vec3(pivot.x - 512., 891. - pivot.y, pivot.z - inset) + move;
+  v.xz = whirled(v.xz);
+  return v + vec3(0., 0., inset);
 }
-vec3 face(vec2 slope) {
-  vec3 n = normalize(vec3(-slope, 1.));
+vec3 aim(vec3 n) {
 #ifdef FORE
   vec2 across = vec2(-axis.y, axis.x);
   n.xy -= 2. * dot(n.xy, across) * across;
@@ -127,8 +139,10 @@ vec3 face(vec2 slope) {
   c = cos(turn.y); t = sin(turn.y);
   n.xz = vec2(c * n.x + t * n.z, c * n.z - t * n.x);
   n.xy = spin(n.xy, turn.z);
+  n.xz = whirled(n.xz);
   return n;
-}`;
+}
+vec3 face(vec2 slope) { return aim(normalize(vec3(-slope, 1.))); }`;
 
 // Night grade. The art was lit by an overcast day, so it acts as albedo under
 // a warm bedside lamp, cool room fill and moonlight on the outline.
@@ -158,15 +172,56 @@ float kept(vec2 p) {
   return 1. - cut * smoothstep(44., 58., length(vec2(max(0., s), off * smoothstep(-4., 14., s))));
 }`;
 
+// What the rounded shapes wear where there is no drawing: the plain coat, laid
+// on from the nearest side so it never stretches, and the strap across his back.
+const coat = /* glsl */ `
+uniform sampler2D wool;
+vec3 woollen(vec3 q, vec3 n, float blur) {
+  vec3 w = pow(abs(n), vec3(4.));
+  w /= w.x + w.y + w.z;
+  vec3 c = textureLod(wool, vec2(q.z + 190., -q.y) / 512., blur).rgb * w.x;
+  c += textureLod(wool, vec2(q.x, -q.y) / 512., blur).rgb * w.z;
+  c += textureLod(wool, vec2(q.x, -q.z) / 512., blur).rgb * w.y;
+  return c * vec3(1.03, 1.03, .985);
+}
+#ifdef HEAD
+// Keeps the drawn horns off the top of his head, now that they stand apart from it.
+float horned(vec2 p, float skull) { return 1. - skull * smoothstep(98., 122., abs(p.x - 520.)) * (1. - smoothstep(352., 386., p.y)); }
+#endif
+#if defined(HEAD) || defined(BODY)
+float drawn(vec3 n) { return smoothstep(.28, .62, n.z); }
+#else
+float drawn(vec3 n) { return smoothstep(.10, .42, n.z); }
+#endif
+#ifdef BODY
+float strapped(vec3 q) { return (q.y - 566. - (690. - q.x) * .37) * .938; }
+#endif`;
+
 const layerVertex = /* glsl */ `
+#ifdef SOLID
+attribute vec2 skin;
+attribute float woolly;
+varying vec3 model, bare;
+varying float plain;
+#else
 attribute vec3 bulge;
+#endif
 varying vec2 art;
 varying vec3 normalW, at;
 ${place}
 void main() {
+#ifdef SOLID
+  art = skin;
+  model = position;
+  bare = normal;
+  plain = woolly;
+  at = place(position.xy, position.z);
+  normalW = aim(normal);
+#else
   art = position.xy;
   at = place(position.xy, bulge.x);
   normalW = face(bulge.yz);
+#endif
   gl_Position = projectionMatrix * modelViewMatrix * vec4(at, 1.);
 }`;
 
@@ -174,7 +229,7 @@ const layerFragment = /* glsl */ `
 uniform sampler2D colour, shape, aux;
 uniform vec2 sheet;
 uniform vec4 box, frame;
-uniform float time, gust, fade;
+uniform float time, gust, fade, shown;
 varying vec2 art;
 varying vec3 normalW, at;
 #ifdef PALM
@@ -182,6 +237,11 @@ uniform vec4 palmBox, palmFrame;
 uniform float palm;
 uniform vec3 axis;
 ${joint}
+#endif
+#ifdef SOLID
+varying vec3 model, bare;
+varying float plain;
+${coat}
 #endif
 ${light}
 vec2 spot(vec4 b, vec4 f, vec2 p) { return (b.xy + clamp(p - f.xy, vec2(-4.), b.zw + 4.)) / sheet; }
@@ -276,7 +336,9 @@ void main() {
   p += (extra.b - .5) * extra.r * gust * vec2(2.6, 1.5) * sin(time * 2.7 + art.y * .035 + art.x * .021);
   vec3 c = paint(box, frame, p);
   float a = cover(box, frame, p);
-#ifdef PALM
+#if defined(PALM) && defined(SOLID)
+  c = mix(c, paint(palmBox, palmFrame, p), palm);
+#elif defined(PALM)
   float a2 = cover(palmBox, palmFrame, p);
   // Half way round, the paw is as big as both drawings, never see-through.
   a *= 1. - smoothstep(.55, .95, palm);
@@ -321,12 +383,34 @@ void main() {
 #endif
   float vol = extra.g, edge = 1. - smoothstep(.45, .98, vol);
   vec3 n = normalize(normalW);
+#ifdef SOLID
+  vec3 m = normalize(bare);
+#ifdef HEAD
+  a *= horned(art, plain);
+#endif
+  float fur = mix(smoothstep(.25, .7, extra.r), 1., plain) * (1. - drawn(m) * smoothstep(.3, .8, a));
+  vec2 lod = max(abs(dFdx(model.xy)), abs(dFdy(model.xy))) + max(abs(dFdx(model.z)), abs(dFdy(model.z)));
+  vec3 hide = woollen(model, m, log2(max(1., max(lod.x, lod.y) * .8)));
+#ifdef BODY
+  float off = strapped(model), sx = 530. + 100. * sin(model.x * .012), k2 = (sx - 470.) / 170.;
+  hide *= 1. - .34 * (1. - smoothstep(8., 26., abs(off - 5.)));
+  hide = mix(hide, paint(box, frame, vec2(sx, 671. - (sx - 470.) * .42 - 11. * k2 * k2 + off * .8)), 1. - smoothstep(9.5, 11.5, abs(off)));
+#endif
+  c = mix(c, hide, fur);
+  gloss *= 1. - fur;
+  a = 1.;
+  // Tucked-in undersides see less of the room, and the outline catches the light.
+  c *= mix(.62, 1., smoothstep(-1., -.1, n.y));
+  edge = 1. - smoothstep(.10, .55, abs(n.z));
+#endif
 #ifdef BODY
   // Head, arms and seat all shade the coat beneath them as they move.
   vec2 k = (at.xy - chin.xy) / vec2(188., 74. + chin.z);
   float ao = 1. - .62 * (1. - smoothstep(.55, 1.18, length(k)));
+#ifndef SOLID
   ao *= 1. - .40 * (1. - smoothstep(34., 84., near(at.xy, armA)));
   ao *= 1. - .40 * (1. - smoothstep(34., 84., near(at.xy, armB)));
+#endif
   ao *= 1. - .86 * seated * (1. - smoothstep(-4., 118., 891. - art.y)) * (1. - .35 * smoothstep(110., 200., abs(art.x - 512.)));
   c *= mix(vec3(.10, .055, .16), vec3(1.), ao);
 #endif
@@ -334,7 +418,7 @@ void main() {
   c *= mix(vec3(.24, .15, .32), vec3(1.), smoothstep(-4., 40., 893. - art.y));
 #endif
   c = lit(c, n, edge * (1. - gloss));
-  a = smoothstep(.05, .93, a) * fade;
+  a = smoothstep(.05, .93, a) * fade * shown;
   if (a < .004) discard;
   gl_FragColor = vec4(c, a);
   #include <colorspace_fragment>
@@ -390,7 +474,7 @@ void main() {
   vec3 ahead = place(p + (tip + 2. * force * len * s) * .06, bulge.x + 9. * s);
   vec2 along = ahead.xy - v.xy;
   vec2 side = normalize(vec2(-along.y, along.x) + 1e-5);
-  float girth = (.95 + .75 * fract(seed * 7.3)) * fineness * (1. - s * .82);
+  float girth = (1.25 + 1.1 * fract(seed * 7.3)) * fineness * (1. - s * .82);
   v.xy += side * position.x * girth;
   across = position.x;
   vec4 c = pick(box, frame, root.xy + tip * .35);
@@ -427,12 +511,71 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(v, 1.);
   if (seed > density) gl_Position = vec4(2., 2., 2., 1.);
 }`;
+// The coat of a rounded shape, standing up from it on every side.
+const pileVertex = /* glsl */ `
+attribute vec4 root;  // art x, y, depth, seed
+attribute vec4 lie;   // the way it is combed, length
+attribute vec3 up;
+attribute vec3 skin;  // where in the art it gets its colour, plain fur behind
+uniform sampler2D colour, shape, aux;
+uniform vec2 sheet, drag;
+uniform vec4 box, frame;
+uniform float time, density, fineness, whirl;
+varying vec4 tint;
+varying float across;
+#ifdef BODY
+uniform vec3 chin;
+uniform float seated;
+#endif
+${place}
+${light}
+${coat}
+void main() {
+  float s = position.y, seed = root.w;
+  vec3 n = aim(up);
+  vec2 uv = (box.xy + clamp(skin.xy - frame.xy, vec2(0.), box.zw)) / sheet;
+  uv.y = 1. - uv.y;
+  float kind = smoothstep(.4, .8, textureLod(aux, uv, 0.).r), front = drawn(up);
+  float painted = front * smoothstep(.3, .8, textureLod(shape, uv, 0.).r);
+#ifdef HEAD
+  painted *= horned(skin.xy, skin.z);
+#endif
+  float grown = mix(mix(kind, 1., skin.z), kind, painted);
+  vec3 c = mix(woollen(root.xyz, up, 2.5), textureLod(colour, uv, 1.).rgb, painted);
+#ifdef BODY
+  grown *= mix(smoothstep(12., 17., abs(strapped(root.xyz + vec3(lie.x, -lie.y, 0.) * 9.))), 1., painted);
+#endif
+  // Spinning throws it outwards and leaves it trailing behind.
+  vec3 trail = vec3(-root.z, 0., root.x - 512.) * whirl * .00042;
+  float sideways = min(1., length(up.xz) * 1.4), ruffle = sin(time * (1.5 + seed) + root.x * .02 + root.y * .013);
+  vec3 way = lie.xyz * lie.w, bend = vec3(drag.x + .06 * ruffle, -.16, 0.) + trail + up * vec3(1., 0., 1.) * sideways * min(.5, abs(whirl) * .055);
+  vec3 p = way * s + up * (3. + lie.w * (.34 * s - .16 * s * s)) + bend * lie.w * s * s;
+  vec3 q = p + (way + up * lie.w * (.34 - .32 * s) + 2. * bend * lie.w * s) * .06;
+  // The art's y runs down.
+  p = root.xyz + p * vec3(1., -1., 1.);
+  q = root.xyz + q * vec3(1., -1., 1.);
+  vec3 v = place(p.xy, p.z), ahead = place(q.xy, q.z);
+  vec2 along = ahead.xy - v.xy, side = normalize(vec2(-along.y, along.x) + 1e-5);
+  v.xy += side * position.x * (1.25 + 1.1 * fract(seed * 7.3)) * fineness * (1. - s * .82);
+  across = position.x;
+  vec3 col = c * (.80 + .40 * fract(seed * 13.7) + .16 * s) * mix(.62, 1., smoothstep(-1., -.1, n.y));
+#ifdef BODY
+  float ao = 1. - .62 * (1. - smoothstep(.55, 1.18, length((v.xy - chin.xy) / vec2(188., 74. + chin.z))));
+  ao *= 1. - .86 * seated * (1. - smoothstep(-4., 118., 891. - root.y)) * (1. - .35 * smoothstep(110., 200., abs(root.x - 512.)));
+  col *= mix(vec3(.10, .055, .16), vec3(1.), ao);
+#endif
+  col = lit(col, n, (1. - smoothstep(.05, .6, abs(n.z))) * (.35 + .65 * s));
+  tint = vec4(col, smoothstep(0., .22, s) * (1. - pow(s, 3.)) * (.62 + .3 * fract(seed * 5.1)) * smoothstep(.35, .7, grown));
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(v, 1.);
+  // Nobody sees the far side of him.
+  if (seed > density || grown < .3 || n.z < -.45) gl_Position = vec4(2., 2., 2., 1.);
+}`;
 const furFragment = /* glsl */ `
-uniform float fade;
+uniform float fade, shown;
 varying vec4 tint;
 varying float across;
 void main() {
-  gl_FragColor = vec4(tint.rgb, tint.a * fade * (1. - across * across * .75));
+  gl_FragColor = vec4(tint.rgb, tint.a * fade * shown * (1. - across * across * .75));
   #include <colorspace_fragment>
 }`;
 
@@ -467,7 +610,10 @@ const blade = (() => {
     const a = i * 2;
     if (i) index.push(a - 2, a - 1, a, a, a - 1, a + 1);
   }
-  return { position: new T.Float32BufferAttribute(position, 3), index };
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  return g;
 })();
 function furGeometry(strands: Uint16Array, depth: Depth) {
   const g = new T.InstancedBufferGeometry(),
@@ -481,8 +627,8 @@ function furGeometry(strands: Uint16Array, depth: Depth) {
     root.set([ax, ay, (angle / 65535) * Math.PI * 2, length / 512], i * 4);
     bulge.set([depth(ax, ay), ...slope(depth, ax, ay), seed / 65536], i * 4);
   }
-  g.setAttribute("position", blade.position);
-  g.setIndex(blade.index);
+  g.setAttribute("position", blade.getAttribute("position"));
+  g.setIndex(blade.getIndex());
   g.setAttribute("root", new T.InstancedBufferAttribute(root, 4));
   g.setAttribute("bulge", new T.InstancedBufferAttribute(bulge, 4));
   g.instanceCount = n;
@@ -510,6 +656,10 @@ export function makeRig() {
   group.scale.setScalar(100 / 670);
   group.position.z = -24;
   group.visible = false;
+  const layers = new T.Group(),
+    rounded = new T.Group();
+  rounded.visible = false;
+  group.add(layers, rounded);
   const shared = {
     colour: picture(),
     shape: picture(),
@@ -523,7 +673,12 @@ export function makeRig() {
     lamp: f1(1),
     moon: f1(1),
     dim: f1(1),
+    facing: v2(1, 0),
+    whirl: f1(),
+    wool: picture(),
   };
+  const layered = f1(1),
+    solid = f1();
   const head = {
     ...bone(514, 578, 26),
     brow: v3(),
@@ -606,6 +761,8 @@ export function makeRig() {
     const depth = depths[source];
     const all = {
       fade: f1(1),
+      shown: layered,
+      inset: f1(name === "hat" ? 35 : name.startsWith("stand") ? 20 : 0),
       ...shared,
       ...where(source),
       ...uniforms,
@@ -645,7 +802,7 @@ export function makeRig() {
     parts.forEach((m, i) => {
       m.frustumCulled = false;
       m.renderOrder = order + i * 0.4;
-      group.add(m);
+      layers.add(m);
     });
     meshes[name] = parts;
   }
@@ -660,6 +817,63 @@ export function makeRig() {
   add("head", "head", face, ["HEAD"], { order: 20, fur: true, step: 5 });
   add("hat", "hat", hat, ["HAT"], { order: 22, step: 10 });
 
+  const meadow: [T.Mesh, number][] = [];
+  function round(
+    name: keyof typeof solids,
+    source: Layer,
+    uniforms: Record<string, T.IUniform>,
+    defines: string[],
+    fur = 0,
+  ) {
+    const options = {
+      uniforms: { fade: f1(1), ...shared, ...where(source), ...uniforms, shown: solid, inset: f1() },
+      defines: Object.fromEntries(["SOLID", ...defines].map((d) => [d, 1])),
+      transparent: true,
+    };
+    const mesh = new T.Mesh(
+      solidGeometry(solids[name]()),
+      new T.ShaderMaterial({ ...options, vertexShader: layerVertex, fragmentShader: layerFragment }),
+    );
+    mesh.renderOrder = 6;
+    const parts = [mesh];
+    if (fur) {
+      const pile = new T.Mesh(
+        new T.BufferGeometry(),
+        new T.ShaderMaterial({
+          ...options,
+          depthWrite: false,
+          side: T.DoubleSide,
+          vertexShader: pileVertex,
+          fragmentShader: furFragment,
+        }),
+      );
+      pile.renderOrder = 7;
+      meadow.push([pile, fur]);
+      parts.push(pile);
+    }
+    for (const m of parts) {
+      m.frustumCulled = false;
+      rounded.add(m);
+    }
+    return mesh;
+  }
+  const own = (limb: (typeof arms)[number]) => ({ ...limb, fade: f1(1) });
+  round("footL", "armL", own(stands[0]), ["LIMB", "PALM"], 0.04);
+  round("footR", "armR", own(stands[1]), ["LIMB", "PALM"], 0.04);
+  round("body", "body", body, ["BODY"], 0.036);
+  round("armL", "armL", own(arms[0]), ["LIMB", "PALM"], 0.04);
+  round("armR", "armR", own(arms[1]), ["LIMB", "PALM"], 0.04);
+  round("bag", "bag", bag, []);
+  round("head", "head", face, ["HEAD"], 0.04);
+  round("hat", "hat", hat, ["HAT"]);
+  // Only his own shapes hide each other. Everything after him goes by drawing order again.
+  const done = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ transparent: true, colorWrite: false }));
+  done.geometry.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(9), 3));
+  done.frustumCulled = false;
+  done.renderOrder = 8;
+  done.onAfterRender = (renderer) => renderer.clearDepth();
+  rounded.add(done);
+
   const loader = new T.TextureLoader();
   const textures: T.Texture[] = [];
   const texture = async (name: string, srgb = false) => {
@@ -673,16 +887,24 @@ export function makeRig() {
     texture("atlas", true),
     texture("shape"),
     texture("aux"),
+    texture("wool", true),
     fetch("/rig/fur.bin").then((r) => {
       if (!r.ok) throw new Error("fur " + r.status);
       return r.arrayBuffer();
     }),
-  ]).then(([colour, shape, aux, fur]) => {
+  ]).then(([colour, shape, aux, wool, fur]) => {
     shared.colour.value = colour;
     shared.shape.value = shape;
     shared.aux.value = aux;
+    wool.wrapS = wool.wrapT = T.RepeatWrapping;
+    shared.wool.value = wool;
     const bin = new Uint16Array(fur);
     for (const grow of coats) grow(bin);
+    rounded.children.forEach((m) => {
+      const [pile, per] = meadow.find(([p]) => p === m) ?? [];
+      const under = rounded.children[rounded.children.indexOf(m) - 1] as T.Mesh;
+      if (pile && per) pile.geometry = solidFur(under.geometry, blade, per);
+    });
     group.visible = true;
   });
 
@@ -699,19 +921,30 @@ export function makeRig() {
       px * Math.sin(roll) + py * Math.cos(roll) + body.move.value.y,
     ];
   }
-  // The same for a point on his head, `z` in front of the page.
-  function onHead(x: number, y: number, z: number): [number, number] {
+  // The same for a point on his head, `z` in front of the page, before any twirl.
+  function onHead(x: number, y: number, z: number): [number, number, number] {
     const { move, turn, stretch, pivot } = head;
     let a = (x - pivot.value.x) * stretch.value.x,
       b = (pivot.value.y - y) * stretch.value.y,
       c = z - pivot.value.z;
     const { x: pitch, y: yaw, z: roll } = turn.value;
     [b, c] = [b * Math.cos(pitch) - c * Math.sin(pitch), b * Math.sin(pitch) + c * Math.cos(pitch)];
-    a = a * Math.cos(yaw) + c * Math.sin(yaw);
+    [a, c] = [a * Math.cos(yaw) + c * Math.sin(yaw), c * Math.cos(yaw) - a * Math.sin(yaw)];
     return [
       a * Math.cos(roll) - b * Math.sin(roll) + pivot.value.x - 512 + move.value.x,
       a * Math.sin(roll) + b * Math.cos(roll) + 891 - pivot.value.y + move.value.y,
+      c + pivot.value.z + move.value.z,
     ];
+  }
+  // Turn all of him to `angle`, at `speed` radians a second.
+  function whirl(angle: number, speed: number) {
+    const away = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
+    shared.facing.value.set(Math.cos(angle), Math.sin(angle));
+    shared.whirl.value = speed;
+    layered.value = 1 - smooth(away, 0.14, 0.4);
+    solid.value = smooth(away, 0.01, 0.12);
+    layers.visible = layered.value > 0;
+    rounded.visible = solid.value > 0;
   }
   function show(name: string, on: boolean) {
     meshes[name].forEach((m) => (m.visible = on));
@@ -735,6 +968,7 @@ export function makeRig() {
     bag,
     carried,
     onHead,
+    whirl,
     show,
     order,
   };
