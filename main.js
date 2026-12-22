@@ -1,5 +1,6 @@
 import { roomEffects } from "./room.js";
-import { drawProps } from "./idle.js";
+import { makeSparks } from "./sparks.js";
+import { approach, babble, clamp, mouthTrack, smooth } from "./motion.js";
 import {
   shuffleBag,
   tickles,
@@ -43,8 +44,6 @@ let state = "sleep",
   n = 0,
   start = 0,
   jig = -10,
-  pose = "",
-  cut = -1,
   paper,
   muted = false;
 try {
@@ -108,6 +107,18 @@ function play(name, rate = 1) {
   s.connect(vol).connect(gain);
   s.start();
 }
+// Lip movement for each recorded reply, measured the first time it is used.
+const tracks = {};
+let track = null,
+  spokenFrom = 0;
+function speak(name) {
+  play(name);
+  const b = buffers[name];
+  if (b)
+    tracks[name] ??= mouthTrack(b.getChannelData(0), b.sampleRate);
+  track = tracks[name] ?? babble(2.4);
+  spokenFrom = performance.now() / 1000 + (ctx.outputLatency || 0);
+}
 import { setupVoice } from "./voice.js";
 let listening = false;
 const cancelVoice = setupVoice(input, $("#mic"), $("#status"), ctx, (v) => {
@@ -153,7 +164,13 @@ function plane(map, z, segments = 1) {
   return m;
 }
 import { makeMonster } from "./monster.js";
-const { root: monster, animate } = makeMonster(scene);
+const { root: monster, animate, light, detail } = makeMonster(scene);
+const sparks = makeSparks(scene);
+// Only the paper uses these; the monster carries his own night lighting.
+scene.add(new T.HemisphereLight(0xe4e6ff, 0x8a7bb4, 1.75));
+const lampLight = new T.DirectionalLight(0xffe3bd, 1.75);
+lampLight.position.set(3, 4, 7);
+scene.add(lampLight);
 const bg = plane(
   texture(1, 1, (c) => {
     c.fillStyle = "#26365c";
@@ -162,29 +179,37 @@ const bg = plane(
   -500,
 );
 const updateRoom = roomEffects(bg, play);
-const shadow = plane(
-  texture(128, 128, (c) => {
-    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
-    g.addColorStop(0, "#15091af5");
-    g.addColorStop(1, "transparent");
-    c.fillStyle = g;
-    c.fillRect(0, 0, 128, 128);
-  }),
-  -1,
-);
-
-const contacts = [
-  plane(shadow.material.map, -0.5),
-  plane(shadow.material.map, -0.5),
-];
+// A wide soft shadow that fades towards the edge of the rug, and tight dark
+// ones where fur meets floor.
+const soften = texture(128, 128, (c) => {
+  const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (let i = 0; i <= 12; i++) {
+    const k = i / 12;
+    g.addColorStop(k, `rgba(17,8,30,${(0.96 * (1 - smooth(k)) ** 1.25).toFixed(3)})`);
+  }
+  c.fillStyle = g;
+  c.fillRect(0, 0, 128, 128);
+});
+const shadow = plane(soften, -1),
+  contacts = [0, 1, 2].map(() => plane(soften, -0.5));
+[shadow, ...contacts].forEach((m, i) => (m.renderOrder = 2 + i));
 let W,
   H,
   X = 0,
   Y = 0;
+// Start sharp. A device that cannot keep up gets fewer pixels, then less fur.
+const quality = [
+  [2, 1],
+  [1.6, 0.8],
+  [1.25, 0.6],
+  [1, 0.4],
+];
+let grade = 0,
+  slow = 0;
 function resize() {
   W = body.clientWidth;
   H = body.clientHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality[grade][0]));
   renderer.setSize(W, H);
   cam.aspect = W / H;
   cam.position.z = H / 2 / Math.tan(Math.PI / 8);
@@ -192,9 +217,15 @@ function resize() {
 }
 onresize = resize;
 resize();
+let pointer = [0, 0, -99],
+  parallaxX = 0,
+  parallaxY = 0;
 onpointermove = (e) => {
-  X = e.clientX / W - 0.5;
-  Y = e.clientY / H - 0.5;
+  pointer = [
+    e.clientX / W - 0.5,
+    e.clientY / H - 0.5,
+    performance.now() / 1000,
+  ];
 };
 let homeTimer;
 function show(next) {
@@ -303,10 +334,11 @@ $("#feed").onclick = () => {
     32,
   );
   const stock = paper.material;
+  paper.renderOrder = 30;
   paper.material = new T.MeshStandardMaterial({
     map: stock.map,
     roughness: 0.95,
-    flatShading: true,
+    transparent: true,
     vertexColors: true,
     side: T.DoubleSide,
   });
@@ -330,10 +362,8 @@ $("#feed").onclick = () => {
   meal = pickMeal();
   burst = pickBurst();
   side = Math.random() < 0.5 ? -1 : 1;
-  bits.slice(20).forEach((bit) => {
-    bit.x = Math.random();
-    bit.y = Math.random();
-  });
+  crumbs.forEach(scatter);
+  confetti.forEach(scatter);
   start = performance.now() / 1000;
   show("eat");
   events = [
@@ -364,7 +394,7 @@ function finish() {
   $("p").textContent = replies[last];
 
   show("happy");
-  play(voice(last));
+  speak(voice(last));
   homeTimer = setTimeout(
     () => {
       if (state === "happy") {
@@ -376,68 +406,250 @@ function finish() {
     Math.max(3000, (buffers[voice(last)]?.duration || 0) * 1000 + 80),
   );
 }
-const rand = Math.random,
-  clamp = (x) => Math.min(1, Math.max(0, x));
-const bits = Array.from({ length: 58 }, (_, i) => {
-  const m = plane(
-    texture(64, 64, (c) => {
-      c.fillStyle =
-        i < 40 ? "#fff6cd" : ["#ff9bba", "#ffe581", "#95e7eb"][i % 3];
-      c.font = "56px Arial";
-      c.fillText(i < 20 ? "•" : i < 40 ? "▪" : i % 2 ? "♥" : "★", 3, 50);
-    }),
-    5,
-  );
-  return { m, x: rand(), y: rand() };
-});
-// Shared, locally drawn textures for the occasional extra reaction.
-const idleLayer = plane(
-  texture(640, 640, () => {}),
-  14,
-);
-idleLayer.material.map.generateMipmaps = false;
-idleLayer.material.map.minFilter = T.LinearFilter;
-const butterfly = plane(
-  texture(128, 128, (c) => {
-    const light = c.createRadialGradient(64, 64, 2, 64, 64, 63);
-    light.addColorStop(0, "#fff8af");
-    light.addColorStop(1, "#ffbd4600");
-    c.fillStyle = light;
-    c.fillRect(0, 0, 128, 128);
-    for (const d of [-1, 1]) {
-      c.fillStyle = "#fff6cf";
-      c.beginPath();
-      c.ellipse(64 + d * 13, 53, 9, 17, d * 0.7, 0, 7);
-      c.fill();
-      c.fillStyle = "#ffc663";
-      c.beginPath();
-      c.ellipse(64 + d * 10, 70, 7, 11, -d * 0.75, 0, 7);
-      c.fill();
-    }
-    c.fillStyle = "#824536";
-    c.beginPath();
-    c.ellipse(64, 63, 3, 12, 0, 0, 7);
-    c.fill();
-  }),
-  10,
-);
-const extras = Array.from({ length: 8 }, (_, i) =>
-  plane(
-    texture(64, 64, (c) => {
-      c.font = "bold 48px Arial";
-      c.textAlign = "center";
-      c.fillStyle = i < 4 ? "#ff9bb2" : "#ffdf94";
-      c.fillText(i < 4 ? "♥" : "♪", 32, 48);
-    }),
-    10,
-  ),
-);
+const scatter = (bit) => {
+  bit.x = Math.random();
+  bit.y = Math.random();
+  return bit;
+};
+const several = (n) => Array.from({ length: n }, () => scatter({}));
+const dust = several(26),
+  crumbs = several(20),
+  confetti = several(22);
 let base = 0,
-  size = 0;
+  size = 0,
+  last = 0,
+  mood = { lamp: 1, moon: 1, dim: 1 };
+
+// Loose things in the air. Positions are in body lengths from the seat.
+function decorate({ t, u, still, phase, guest, props, mouth }) {
+  const put = (kind, x, y, s, ...rest) =>
+    sparks.add(kind, x * size, base + y * size, s * size, ...rest);
+  sparks.begin();
+  if (!still && state !== "safe")
+    dust.forEach(({ x, y }, i) => {
+      const f = (y + t * (0.018 + 0.016 * x)) % 1;
+      const drift = 0.03 * Math.sin(t * 0.4 + i * 2) + 0.012 * Math.sin(t * 1.1 + i);
+      sparks.add(
+        "glow",
+        (x - 0.5 + drift) * W,
+        (f - 0.5) * H,
+        5 + 13 * ((i * 0.37) % 1) ** 2,
+        Math.sin(f * Math.PI) * (0.3 + 0.24 * Math.sin(t * 1.3 + i * 5)),
+      );
+    });
+  if (state === "sleep" && !still)
+    for (let i = 0; i < 3; i++) {
+      const f = (t * 0.235 + i / 3) % 1;
+      put(
+        i % 2 ? "Z" : "z",
+        0.3 + 0.2 * f + 0.035 * Math.sin(f * 8 + i),
+        0.8 + 0.36 * f,
+        0.055 + 0.075 * f,
+        smooth(f, 0, 0.18) * (1 - smooth(f, 0.7, 1)) * 0.95,
+        -0.16 + 0.2 * Math.sin(f * 7 + i),
+      );
+    }
+  for (const p of props ?? [])
+    put(p.symbol, p.x, p.y, p.size * 1.25, p.opacity, -p.rotation);
+  if (guest) {
+    const { x, y, scale } = guest,
+      flap = 0.28 + 0.72 * Math.abs(Math.sin(t * 15)),
+      tilt = 0.42 * Math.sin(t * 6);
+    put("glow", x, y, 0.42 * scale, 0.5);
+    for (const d of [-1, 1])
+      put(
+        "wing",
+        x + d * 0.045 * flap * scale * Math.cos(tilt),
+        y + d * 0.045 * flap * scale * Math.sin(tilt),
+        0.115 * scale,
+        1,
+        tilt + d * 0.16,
+        d * flap,
+      );
+    put("insect", x, y, 0.085 * scale, 1, tilt);
+  }
+  if (bonus === "hearts" || bonus === "notes")
+    for (let i = 0; i < 5; i++) {
+      const f = (t - bonusTime - 0.12 - i * 0.13) / 1.3,
+        d = i % 2 ? 1 : -1;
+      if (f <= 0 || f >= 1) continue;
+      put(
+        bonus === "hearts" ? "heart" : i % 2 ? "notes" : "note",
+        d * (0.25 + 0.03 * i + 0.09 * Math.sin(f * 5 + i)),
+        0.58 + 0.56 * (1 - (1 - f) ** 1.6),
+        (0.075 + 0.014 * i) * smooth(f, 0, 0.16),
+        1 - smooth(f, 0.62, 1),
+        0.25 * Math.sin(f * 6 + i),
+      );
+    }
+  const [mx, my] = mouth;
+  if (!still && state === "eat" && u >= 1.4 && u < 3.7)
+    crumbs.forEach(({ x, y }, i) => {
+      const f = (phase - Math.floor(i / 4) - y * 0.25) / 0.95;
+      if (f <= 0 || f >= 1) return;
+      const d = i % 2 ? 1 : -1;
+      put(
+        "scrap",
+        mx + d * (0.07 + (0.12 + 0.2 * x) * f),
+        my + 0.02 + (0.14 + 0.22 * y) * f - 0.62 * f * f,
+        0.025 + 0.026 * x,
+        1 - smooth(f, 0.75, 1),
+        d * f * (4 + 5 * y) + x * 6,
+        Math.cos(f * 9 + x * 6),
+      );
+    });
+  const b = u - 3.7;
+  if (!still && state === "eat" && b > 0) {
+    // The burp itself: a ring, a warm breath, then whatever the worry became.
+    const ring = b / 0.5;
+    if (ring < 1)
+      put("ring", mx, my, 0.18 + 0.95 * (1 - (1 - ring) ** 2), 0.75 * (1 - ring) ** 1.4);
+    for (let i = 0; i < 9; i++) {
+      const f = (b - i * 0.05) / 0.8,
+        a = i * 2.4,
+        out = 1 - (1 - f) ** 2;
+      if (f > 0 && f < 1)
+        put(
+          "puff",
+          mx + (0.06 + 0.36 * out) * Math.cos(a),
+          my + 0.05 + 0.3 * out + 0.15 * out * Math.sin(a),
+          0.07 + 0.2 * out,
+          0.55 * smooth(f, 0, 0.16) * (1 - f) ** 1.2,
+          a + f,
+        );
+    }
+    confetti.forEach(({ x, y }, i) => {
+      const f = (b - 0.12 * x) / 1.12;
+      if (f <= 0 || f >= 1) return;
+      const angle = (i * 2 * Math.PI) / confetti.length,
+        out = 1 - (1 - f) ** 2.6;
+      let px = (x - 0.5) * 1.5 * out,
+        py = (0.24 + 0.5 * y) * out + 0.12 * out - 0.5 * f * f;
+      if (burst === "heart") {
+        const r = 0.0165 * Math.min(1, out * 1.35) * (1 + 0.05 * Math.sin(b * 18));
+        px = r * 16 * Math.sin(angle) ** 3;
+        py =
+          0.17 +
+          r *
+            (13 * Math.cos(angle) -
+              5 * Math.cos(2 * angle) -
+              2 * Math.cos(3 * angle) -
+              Math.cos(4 * angle)) +
+          f * 0.24;
+      } else if (burst === "halo") {
+        px = 0.5 * out * Math.cos(angle + f * 0.8);
+        py = 0.32 * out + 0.13 * out * Math.sin(angle + f * 0.8);
+      } else if (burst === "spiral") {
+        const k = out * (0.35 + (0.65 * i) / confetti.length);
+        px = 0.56 * k * Math.cos(angle * 2 + f * 5);
+        py = 0.22 * out + 0.4 * k * Math.sin(angle * 2 + f * 5);
+      }
+      const kind =
+        burst === "heart" || i % 3 === 0 ? "heart" : i % 3 === 1 ? "star" : "twinkle";
+      put(
+        kind,
+        mx + px,
+        my + py,
+        (0.05 + 0.045 * y) * smooth(f, 0, 0.1) * (kind === "twinkle" ? 1.2 + 0.4 * Math.sin(b * 30 + i) : 1),
+        1 - smooth(f, 0.66, 1),
+        burst === "heart" ? 0.2 * Math.sin(b * 9 + i) : (x - 0.5) * f * 7,
+      );
+    });
+  }
+  sparks.end();
+}
+
+function fold(u, f, still, trackX, trackY, mouth) {
+  const lift = still ? 0 : smooth(u / 0.34),
+    k = still ? 0 : smooth((u - 0.3) / 0.5);
+  const fold = Math.sin(k * Math.PI);
+  const a = paper.geometry.attributes.position;
+  const w = W * 0.94 * (1 - 0.27 * lift),
+    diameter = Math.min(78, size * 0.25);
+  for (let i = 0; i < a.count; i++) {
+    const j = i * 3,
+      x = paper.rest[j],
+      y = paper.rest[j + 1];
+    const gather = smooth((k - 0.12 + 0.24 * Math.abs(x)) / 0.88);
+    const radius = Math.hypot(
+      paper.ball[j],
+      paper.ball[j + 1],
+      paper.ball[j + 2],
+    );
+    const shade = 1 - gather * Math.max(0, 0.56 - radius) * 4;
+    paper.geometry.attributes.color.setXYZ(
+      i,
+      shade,
+      shade,
+      shade + 0.07 * gather,
+    );
+    const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
+    // The free corners lag and curl as the sheet is picked up.
+    const curl = Math.sin(Math.PI * clamp(u / 0.42)) * (still ? 0 : 1);
+    const sheet = [
+      x * w * (1 - 0.46 * fold),
+      y * 118 * (1 - 0.2 * fold) - curl * 34 * x * x,
+      ridge * 31 + lift * 16 * (x * x + y * y) + curl * 26 * Math.sin(x * 5 + u * 9),
+    ];
+    for (let h = 0; h < 3; h++)
+      a.array[j + h] =
+        sheet[h] * (1 - gather) + diameter * paper.ball[j + h] * gather;
+  }
+  a.needsUpdate = true;
+  paper.geometry.attributes.color.needsUpdate = true;
+  paper.geometry.computeVertexNormals();
+  const bite = smooth((f - 0.83) / 0.17),
+    arc = Math.sin(Math.PI * f);
+  const launch = origin + lift * 46 - 18 * k;
+  const z = still ? 3 : 25 + arc * 44;
+  const projection = 1 - z / cam.position.z;
+  // Falls into shadow and shrinks away as it passes the teeth.
+  paper.material.color.setScalar(1 - 0.72 * bite);
+  paper.scale.setScalar((1 - 0.86 * bite) * projection);
+  paper.material.opacity = 1 - smooth((f - 0.95) / 0.05);
+  paper.position.set(
+    projection *
+      (size * ((still ? 0 : trackX) - 0.065 * fold) + mouth[0] * size * f),
+    projection *
+      (launch * (1 - f) +
+        (base + mouth[1] * size) * f +
+        (still ? 0 : trackY * size)),
+    z,
+  );
+  paper.rotation.set(
+    lift * 0.22 + f * 4.2,
+    k * 2.4 + f * 3,
+    -lift * 0.07 + fold * 0.26 - side * f * (meal === "zigzag" ? 8 : 4.8),
+  );
+}
+function tossPaper() {
+  scene.remove(paper);
+  paper.geometry.dispose();
+  paper.material.map.dispose();
+  paper.material.dispose();
+  paper = null;
+}
+
+function watchSpeed(dt) {
+  // Average over real frames only; a hidden tab says nothing about speed.
+  if (dt <= 0 || dt > 0.2 || grade === quality.length - 1) return;
+  slow = approach(slow, dt, 0.8, dt);
+  if (slow > 1 / 38) {
+    grade++;
+    slow = 0;
+    detail(quality[grade][1]);
+    resize();
+  }
+}
+
 renderer.setAnimationLoop((ms) => {
   const still = reduced.matches,
     t = ms / 1000,
     u = state === "eat" ? t - start : -1;
+  const elapsed = Math.max(0, t - last),
+    dt = Math.min(0.1, elapsed);
+  last = t;
+  watchSpeed(elapsed);
   while (events.length && events[0][0] <= u) {
     const name = events.shift()[1];
     play(
@@ -449,55 +661,14 @@ renderer.setAnimationLoop((ms) => {
           : 1,
     );
   }
-  if (u >= 4.7) finish();
-  const next =
-    state === "eat"
-      ? u < 0.8
-        ? "idle"
-        : u < 1.4
-          ? "open"
-          : u < 3.7
-            ? "chew"
-            : "burp"
-      : state === "safe"
-        ? "idle"
-        : state;
-  if (next !== pose) {
-    cut = t;
-    pose = next;
-  }
+  if (u >= 5) finish();
   if (still || listening || state === "safe" || t - typed < 0.25) bonus = null;
   const guest = bonus === "visitor" ? visitor(t - bonusTime) : null;
   const phase = chewPhase(meal, u);
-  const [trackX, trackY] = flight(
-    meal,
-    still ? 0 : clamp((u - 0.8) / 0.6),
-    side,
-  );
-  const props = animate(
-    pose,
-    t,
-    u,
-    X,
-    Y,
-    still || state === "safe" || (u >= 3.2 && u < 3.7),
-    jig,
-    {
-      guest,
-      phase,
-      trackX,
-      trackY,
-      tickle,
-      side,
-      meal,
-      burst,
-      hatTap,
-      typing: typed > jig && t - typed < 1.6,
-      listening,
-    },
-  );
-  const sleeping = state === "sleep",
-    pause = u >= 3.2 && u < 3.7;
+  const thrown = still ? 0 : clamp((u - 0.8) / 0.6);
+  const [trackX, trackY] = flight(meal, thrown, side);
+
+  const sleeping = state === "sleep";
   const floor = sleeping
     ? H * 0.79
     : state === "happy" || state === "safe"
@@ -510,41 +681,69 @@ renderer.setAnimationLoop((ms) => {
       450,
     ) *
     (1 + 0.03 * Math.min(n, 10));
-  const ease = still || !size ? 1 : 0.15;
-  size += (target - size) * ease;
-  base += (H / 2 - floor - base) * ease;
-  const mouth = base + size * 0.55;
-  const bounce =
-    u >= 1.4 && u < 3.2 ? 0.075 * Math.sin(phase * 2 * Math.PI) : 0;
-  const s =
-    still || pause
-      ? 0
-      : bounce +
-        0.019 * Math.sin(t * 2) +
-        0.025 * Math.sin((t - jig) * 27) * clamp(1 - (t - jig)) -
-        0.12 * Math.sin(Math.PI * clamp((t - cut) * 10));
-  monster.scale.set(
-    (size * (1 - s * 0.6)) / 100,
-    (size * (1 + s)) / 100,
-    size / 100,
-  );
-  // Keep both soles planted. Correct for their depth in perspective instead
-  // of rotating the entire character around the centre of the rug.
-  const standing = monster.userData.standing || 0;
-  const soleDepth = -size * 0.14;
-  monster.position.y =
-    base +
-    (base - cam.position.y) * (-soleDepth / cam.position.z) -
-    size * 0.013;
-  shadow.position.y = base + size * 0.044;
-  shadow.scale.set(size * (1.04 - 0.2 * standing), size * 0.156, 1);
+  const settle = still || !size ? 1e3 : 7.5;
+  size = approach(size, target, settle, dt || 1);
+  base = approach(base, H / 2 - floor, settle, dt || 1);
+
+  // Follow the pointer from his face, and lose interest once it stops.
+  const interest = still ? 0 : 1 - smooth(t - pointer[2], 3.5, 6);
+  const faceY = (base + size * 0.62) / H;
+  X = clamp((pointer[0] * W) / (size * 2.1), -0.55, 0.55) * interest;
+  Y = clamp(((pointer[1] + faceY) * H) / (size * 2.1), -0.55, 0.55) * interest;
+  parallaxX = approach(parallaxX, pointer[0] * interest, 3.2, dt);
+  parallaxY = approach(parallaxY, pointer[1] * interest, 3.2, dt);
+
+  const props = animate({
+    state,
+    time: t,
+    u,
+    X,
+    Y,
+    still,
+    jig,
+    guest,
+    phase,
+    trackX,
+    trackY,
+    tickle,
+    side,
+    meal,
+    burst,
+    hatTap,
+    typed,
+    typing: typed > jig && t - typed < 1.6,
+    listening,
+    track,
+    spoken: t - spokenFrom,
+  });
+  light(mood);
+  const {
+    standing = 0,
+    hop = 0,
+    sway = 0,
+    squash = 0,
+    mouth = [0, 0.54],
+  } = monster.userData;
+  monster.scale.setScalar(size / 100);
+  monster.position.y = base;
+  // Shadows spread as he sinks into the rug and let go when he hops.
+  const air = 1 / (1 + hop * 9);
+  shadow.position.set(sway * size * 0.25, base + size * 0.035, -1);
+  shadow.scale.set(size * (1.32 - 0.24 * standing - squash) * (0.8 + 0.2 * air), size * 0.29, 1);
+  shadow.material.opacity = 0.86 * (0.45 + 0.55 * air);
   contacts.forEach((m, i) => {
+    const d = [-1, 1, 0][i];
     m.position.set(
-      (i ? 1 : -1) * size * (0.206 - standing * 0.064) * (1 - s * 0.6),
-      base + size * 0.016,
+      d * size * (0.205 - standing * 0.075) + sway * size * 0.1,
+      base + size * (d ? 0.006 : 0.024),
       -0.5,
     );
-    m.scale.set(size * 0.34, size * 0.064, 1);
+    m.scale.set(
+      size * (d ? 0.4 - 0.08 * standing : 0.74 * (1 - standing)) * (1 - squash * 0.6) + 0.01,
+      size * (d ? 0.085 : 0.13),
+      1,
+    );
+    m.material.opacity = air ** 2;
   });
   Object.assign(pet.style, {
     width: size + "px",
@@ -560,155 +759,16 @@ renderer.setAnimationLoop((ms) => {
     1,
   );
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
-  const shake = still ? 0 : clamp(1 - (u - 3.7) * 3) * (u >= 3.7 ? 9 : 0);
-  cam.position.x = still ? 0 : X * 9 + shake * Math.sin(t * 100);
-  cam.position.y = still ? 0 : Y * 8 + shake * Math.cos(t * 120);
+  const shake = still || u < 3.7 ? 0 : 6 * Math.exp(-(u - 3.7) * 6);
+  cam.position.x =
+    parallaxX * 10 + (still ? 0 : 1.6 * Math.sin(t * 0.21)) + shake * Math.sin(t * 71);
+  cam.position.y = parallaxY * 8 + shake * Math.cos(t * 83);
   if (paper) {
-    if (u >= 1.4) {
-      scene.remove(paper);
-      paper.geometry.dispose();
-      paper.material.map.dispose();
-      paper.material.dispose();
-      paper = null;
-    } else {
-      const smooth = (q) => clamp(q) ** 2 * (3 - 2 * clamp(q));
-      const lift = still ? 0 : smooth(u / 0.34),
-        k = still ? 0 : smooth((u - 0.3) / 0.5),
-        f = still ? 0 : clamp((u - 0.8) / 0.6);
-      const fold = Math.sin(k * Math.PI);
-      const a = paper.geometry.attributes.position;
-      const w = W * 0.94 * (1 - 0.27 * lift),
-        diameter = Math.min(72, size * 0.24);
-      for (let i = 0; i < a.count; i++) {
-        const j = i * 3,
-          x = paper.rest[j],
-          y = paper.rest[j + 1];
-        const gather = smooth((k - 0.12 + 0.24 * Math.abs(x)) / 0.88);
-        const radius = Math.hypot(
-          paper.ball[j],
-          paper.ball[j + 1],
-          paper.ball[j + 2],
-        );
-        const shade = 1 - gather * Math.max(0, 0.56 - radius) * 4;
-        paper.geometry.attributes.color.setXYZ(
-          i,
-          shade,
-          shade,
-          shade + 0.07 * gather,
-        );
-        const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
-        const sheet = [
-          x * w * (1 - 0.46 * fold),
-          y * 118 * (1 - 0.2 * fold),
-          ridge * 31 + lift * 16 * (x * x + y * y),
-        ];
-        for (let h = 0; h < 3; h++)
-          a.array[j + h] =
-            sheet[h] * (1 - gather) + diameter * paper.ball[j + h] * gather;
-      }
-      a.needsUpdate = true;
-      paper.geometry.attributes.color.needsUpdate = true;
-      paper.geometry.computeVertexNormals();
-      const bite = smooth((f - 0.8) / 0.2),
-        arc = Math.sin(Math.PI * f);
-      const launch = origin + lift * 46 - 18 * k;
-      const z = still ? 3 : 25 + arc * 44;
-      const projection = 1 - z / cam.position.z;
-      paper.scale.setScalar((1 - bite) * projection);
-      paper.position.set(
-        projection * size * ((still ? 0 : trackX) - 0.065 * fold),
-        projection *
-          (launch * (1 - f) + mouth * f + (still ? 0 : trackY * size)),
-        z,
-      );
-      paper.rotation.set(
-        lift * 0.22 + f * 4.2,
-        k * 2.4 + f * 3,
-        -lift * 0.07 + fold * 0.26 - side * f * (meal === "zigzag" ? 8 : 4.8),
-      );
-    }
+    if (u >= 1.4) tossPaper();
+    else fold(u, thrown, still, trackX, trackY, mouth);
   }
-  idleLayer.visible = !!props?.length;
-  if (idleLayer.visible) {
-    const map = idleLayer.material.map;
-    drawProps(map.image.getContext("2d"), props);
-    map.needsUpdate = true;
-    idleLayer.position.y = base + (size * 248) / 480;
-    idleLayer.scale.setScalar((size * 640) / 480);
-  }
-  butterfly.visible = !!guest;
-  if (guest) {
-    butterfly.position.set(guest.x * size, base + guest.y * size, 10);
-    butterfly.scale.set(
-      guest.scale * (50 + 26 * Math.cos(t * 30)),
-      guest.scale * 72,
-      1,
-    );
-    butterfly.rotation.z = 0.42 * Math.sin(t * 6);
-  }
-  extras.forEach((m, i) => {
-    const j = i % 4,
-      f = (t - bonusTime - 0.16 - j * 0.15) / 1.07;
-    m.visible = bonus === (i < 4 ? "hearts" : "notes") && f > 0 && f < 1;
-    if (!m.visible) return;
-    m.position.set(
-      (j % 2 ? 1 : -1) * size * (0.27 + 0.11 * Math.sin(f * 4 + j)),
-      base + size * (0.62 + 0.55 * f),
-      10,
-    );
-    m.scale.setScalar((26 + j * 4) * Math.sin(Math.PI * f) ** 0.45);
-    m.rotation.z = 0.25 * Math.sin(f * 6 + j);
-  });
-  bits.forEach(({ m, x, y }, i) => {
-    const dust = i < 20,
-      crumb = i < 40;
-    const f = dust
-      ? (y + t * 0.035) % 1
-      : crumb
-        ? phase - Math.floor((i - 20) / 4)
-        : (u - 3.7 - 0.15 * x) / 0.84;
-    m.visible =
-      !still &&
-      !pause &&
-      state !== "safe" &&
-      (dust || u >= 1.4) &&
-      f >= 0 &&
-      f < 1;
-    if (!m.visible) return;
-    m.position.set(
-      dust ? (x - 0.5) * W : (x - 0.5) * size * f * 1.6,
-      dust
-        ? (f - 0.5) * H
-        : mouth + size * f * (crumb ? y * 0.5 - f * 0.6 : y + 0.25 - f * 0.4),
-      5,
-    );
-    if (!crumb) {
-      const angle = ((i - 40) * 2 * Math.PI) / 18;
-      if (burst === "heart") {
-        const r = 0.029 * size * Math.min(1, f * 2.1);
-        m.position.x = r * 16 * Math.sin(angle) ** 3;
-        m.position.y =
-          mouth +
-          r *
-            (13 * Math.cos(angle) -
-              5 * Math.cos(2 * angle) -
-              2 * Math.cos(3 * angle) -
-              Math.cos(4 * angle)) +
-          size * f * 0.35;
-      } else if (burst === "halo") {
-        m.position.x = size * 0.46 * f * Math.cos(angle);
-        m.position.y = mouth + size * f * (0.62 + 0.16 * Math.sin(angle));
-      } else if (burst === "spiral") {
-        m.position.x = size * f * 0.5 * Math.cos(angle + f * 5);
-        m.position.y =
-          mouth + size * f * (0.54 + 0.45 * Math.sin(angle + f * 5));
-      }
-    }
-    m.material.opacity = dust ? 0.45 * Math.sin(f * Math.PI) : 1 - f * f;
-    m.scale.setScalar(dust ? 10 + x * 10 : crumb ? 22 : 16 + y * 22);
-    m.rotation.z = !crumb && burst === "heart" ? 0 : x * f * 6;
-  });
-  updateRoom({
+  decorate({ t, u, still, phase, guest, props, mouth });
+  mood = updateRoom({
     petSize: size,
     W,
     H,
@@ -720,24 +780,32 @@ renderer.setAnimationLoop((ms) => {
   });
   renderer.render(scene, cam);
 });
-const room = new Image();
-room.onload = () => {
-  const { width: w, height: h } = room;
-  bg.material.map = texture(w, 2 * h, (c) => {
-    // Extend the foreground beneath the controls, leaving the rug undistorted.
-    c.drawImage(room, 0, 0);
-    c.drawImage(room, 0, h - 4, w, 4, 0, h, w, h);
-    c.filter = "blur(12px)";
-    c.drawImage(room, 0, h - 8, w, 8, -16, h, w + 32, h);
-    c.filter = "none";
-    const shade = c.createLinearGradient(0, h * 0.94, 0, h * 1.35);
-    shade.addColorStop(0, "#21152600");
-    shade.addColorStop(1, "#211526");
-    c.fillStyle = shade;
-    c.fillRect(0, 0, w, 2 * h);
+const picture = (src) =>
+  new Promise((done) => {
+    const img = new Image();
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
+    img.src = src;
   });
-};
-room.src = "/img/bg.jpg";
+Promise.all([picture("/img/bg.jpg"), picture("/img/floor.jpg")]).then(
+  ([room, floor]) => {
+    if (!room) return;
+    const { width: w, height: h } = room;
+    bg.material.map = texture(w, 2 * h, (c) => {
+      // Below the photo the same boards carry on towards us, into the dark.
+      c.fillStyle = "#211526";
+      c.fillRect(0, 0, w, 2 * h);
+      c.drawImage(room, 0, 0);
+      if (floor) c.drawImage(floor, 0, h - 24);
+      const shade = c.createLinearGradient(0, h * 0.95, 0, h * 1.42);
+      shade.addColorStop(0, "#21152600");
+      shade.addColorStop(0.4, "#21152690");
+      shade.addColorStop(1, "#211526");
+      c.fillStyle = shade;
+      c.fillRect(0, h * 0.95, w, 1.05 * h);
+    });
+  },
+);
 
 const help = $("#help"),
   wrap = $("#helpWrap");

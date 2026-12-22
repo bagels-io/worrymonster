@@ -211,7 +211,19 @@ export function roomEffects(bg, play) {
     }
     if (!still && !quiet && !blocked) clock += dt;
     skyTime.value = still ? 0 : clock;
-    if (!refresh && clock - last < 0.05) return;
+    // The same lights fall on whoever is sitting on the rug.
+    const mood = {
+      dim: 1,
+      moon: 1 + (still ? 0 : 0.9 * brightness(clock - shower, 2.75) + 0.05 * Math.sin(clock * 0.7)),
+      lamp:
+        1 +
+        (still
+          ? 0
+          : 0.3 * brightness(clock - chase, 2.4) +
+            0.022 * Math.sin(clock * 5) +
+            0.013 * Math.sin(clock * 11.3)),
+    };
+    if (!refresh && clock - last < 0.05) return mood;
     refresh = false;
     last = clock;
     if (clock > automatic) {
@@ -270,5 +282,6 @@ export function roomEffects(bg, play) {
         glow(c, x, y, 9, 0.87 + 0.13 * Math.sin(clock * 2 + x));
     }
     map.needsUpdate = true;
+    return mood;
   };
 }

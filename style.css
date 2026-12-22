@@ -281,19 +281,9 @@ textarea {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* The scene draws its own floating Zs. */
   #pet i {
-    animation: snore 3.6s ease-in-out infinite;
-  }
-  @keyframes snore {
-    0%,
-    100% {
-      translate: 0 4px;
-      opacity: 0.6;
-    }
-    50% {
-      translate: 5px -9px;
-      opacity: 1;
-    }
+    display: none;
   }
   #done p {
     animation: pop 0.35s ease-out;
