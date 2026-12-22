@@ -50,28 +50,25 @@ header span,
   box-shadow: none;
 }
 h1 {
-  margin: 0;
   position: absolute;
-  top: max(74px, 12%);
+  width: min(99vw, 61dvh, 690px);
+  margin: 0;
+  top: max(8dvh, calc(79px - min(7vw, 4.3dvh)));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+h1 img {
   width: 100%;
-  font: 700 min(11vw, 10vh, 100px)/1 Fredoka;
-  letter-spacing: -0.035em;
-  text-shadow:
-    0 5px #442d49,
-    0 6px 21px #211532;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 5px 7px #180c2677);
 }
-em,
-h1:before,
-h1:after {
-  font-style: normal;
-  color: #ffda84;
-}
-h1:before,
-h1:after {
-  content: "✦";
-  font-size: 0.46em;
-  vertical-align: middle;
-  margin: 0 0.45em;
+@media (max-height: 720px) and (min-width: 600px) {
+  h1 {
+    top: 2dvh;
+    width: 52dvh;
+  }
 }
 button {
   cursor: pointer;
@@ -427,9 +424,6 @@ textarea {
 #room-controls button:focus-visible {
   outline: 2px solid #ffe3a2;
   outline-offset: -3px;
-}
-h1 {
-  pointer-events: none;
 }
 #version {
   position: absolute;
