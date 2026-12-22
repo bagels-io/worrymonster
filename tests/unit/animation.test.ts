@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { elbowAt, foldTo, FOREARM, REST, reachFor, wrist } from "@/monster/arm";
+import { limb, type Pose, reachFor } from "@/monster/arm";
 import { acts, chooseIdle, gesture, gestures, sleepYawnClock } from "@/monster/idle";
 import { bursts, chewPhase, flight, fumble, fumbleTime, meals, shuffleBag, tickles } from "@/monster/surprises";
 
@@ -93,49 +93,62 @@ test("sleep yawns stretch, settle, recur and cancel on wake or reduced motion", 
   assert.equal(age(true, 43), null);
 });
 
-test("arms bend at the elbow, keep their length and can reach for things", () => {
+const rest: Pose = { shoulder: 0, elbow: 0, wrist: 0, upper: 1, fore: 1 };
+const size = ([x, y]: [number, number]) => Math.hypot(x, y);
+
+test("each joint turns only what hangs from it, and bones keep their length", () => {
   for (const i of [0, 1]) {
-    const straight = wrist(i, 0, 0),
-      bent = wrist(i, 0, 0.55);
-    const gap = Math.hypot(bent[0] - straight[0], bent[1] - straight[1]);
-    assert(gap > 25, `only moved ${gap}`);
-    assert(Math.abs(Math.hypot(...straight) - REST[i][2]) < 1);
-    assert(Math.hypot(...bent) <= Math.hypot(...straight));
-    // Across the tummy, by his mouth and up at his hat.
-    const d = i * 2 - 1;
-    for (const [x, y, curl] of [
-      [-90, -120, -0.6],
-      [-150, 60, -1.2],
-      [-40, 230, 0.4],
-    ]) {
-      const [turn, far] = reachFor(i, d * curl, d * x, y);
-      const [px, py] = wrist(i, d * turn, d * curl, far, 30);
-      assert(turn > -2.4 && turn <= 3.9, `turned ${turn}`);
-      if (far > 0.79 && far < 1.74) assert(Math.hypot(px - d * x, py - y) < 12, `missed by ${px - d * x}, ${py - y}`);
+    const d = i * 2 - 1,
+      hanging = limb(i, rest);
+    // Turning the shoulder carries the whole arm round, outwards and up.
+    const lifted = limb(i, { ...rest, shoulder: 1 });
+    assert(Math.abs(size(lifted.elbow) - size(hanging.elbow)) < 1e-9);
+    assert(Math.abs(size(lifted.paw) - size(hanging.paw)) < 1e-9);
+    assert(lifted.paw[1] > hanging.paw[1] + 50 && lifted.paw[0] * d > hanging.paw[0] * d);
+    // Bending the elbow, however far, hardly moves it but swings the paw.
+    const straight = size([hanging.paw[0] - hanging.elbow[0], hanging.paw[1] - hanging.elbow[1]]);
+    for (const elbow of [-2.6, -1.5, -0.6, 0.6, 1.5]) {
+      const { elbow: at, paw } = limb(i, { ...rest, elbow });
+      assert(size([at[0] - hanging.elbow[0], at[1] - hanging.elbow[1]]) < 14, `the elbow moved at ${elbow}`);
+      const fore = size([paw[0] - at[0], paw[1] - at[1]]);
+      assert(Math.abs(fore / straight - 1) < 0.2, `forearm ${fore} of ${straight} at ${elbow}`);
+      assert((paw[0] - hanging.paw[0]) * d * Math.sign(elbow) > 20, `bent the wrong way at ${elbow}`);
     }
   }
 });
 
-test("a folded arm puts the paw where it was sent, on either side", () => {
-  for (const i of [0, 1]) {
-    const d = i * 2 - 1,
-      [ax, ay] = REST[i],
-      size = Math.hypot(ax, ay);
-    // To the lips, the tummy and an eye, all in reach of a forearm held close.
-    for (const [across, up] of [
-      [-95, 60],
-      [-110, -20],
-      [-40, 110],
-    ]) {
-      const x = across * d,
-        [turn, long] = foldTo(i, x, up),
-        c = Math.cos(turn * d),
-        s = Math.sin(turn * d),
-        far = (FOREARM * long) / size;
-      assert(Math.hypot((ax * c - ay * s) * far - x, (ax * s + ay * c) * far - up) < 0.01);
-      assert(turn < 0.8, "never folds outwards");
+// Where his paws go, from the shoulder and towards his middle: a spot, how far
+// around it his head or body may carry it, and how monster.ts gets there.
+const touches = {
+  lips: [-142, 40, 30, -0.3, { upper: 0.95, most: 1.7 }],
+  tummy: [-85, -128, 20, 0.12, { upper: 0.9 }],
+  eyes: [-77, 132, 25, 0.4, { bend: -3.9, upper: 0.8, most: 1.6 }],
+  hat: [-60, 215, 20, 1.4, { bend: 1.2, upper: 1.3, most: 1.7 }],
+} as const;
+
+test("a paw lands where it was sent, and the arm never flicks to another pose", () => {
+  for (const [name, [x, y, around, lift, how]] of Object.entries(touches))
+    for (const i of [0, 1]) {
+      const d = i * 2 - 1;
+      for (let dx = -around; dx <= around; dx += 5)
+        for (let dy = -around; dy <= around; dy += 5) {
+          const pose = reachFor(i, d * (x + dx), y + dy, lift, how);
+          const { paw } = limb(i, pose);
+          const missed = size([paw[0] - d * (x + dx), paw[1] - y - dy]);
+          assert(missed < 5, `${name}: missed by ${missed}`);
+          // Folded in front of him, but up on the outside to his hat.
+          assert(pose.elbow > 0 === (name === "hat"), `${name}: elbow at ${pose.elbow}`);
+          const next = reachFor(i, d * (x + dx) + 1, y + dy, lift, how);
+          for (const key of ["shoulder", "elbow", "fore"] as const)
+            assert(Math.abs(next[key] - pose[key]) < 0.15, `${name}: ${key} jumped`);
+        }
     }
-    // Turning at the shoulder carries the elbow round without changing the bone.
-    assert(Math.abs(Math.hypot(...elbowAt(i, 0.7)) - Math.hypot(...elbowAt(i))) < 1e-9);
-  }
+});
+
+test("the arms push down nearly straight as he gets up", () => {
+  for (const i of [0, 1])
+    for (let rise = 0; rise <= 100; rise += 5) {
+      const { elbow } = reachFor(i, (i * 2 - 1) * -59, -281 - rise, -0.15, { bend: 0, upper: 1.25 });
+      assert(Math.abs(elbow) < 1.2, `elbow ${elbow} after rising ${rise}`);
+    }
 });

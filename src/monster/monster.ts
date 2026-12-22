@@ -1,7 +1,7 @@
 import * as T from "three";
 import { gesture, chooseIdle, sleepYawnClock, type Gesture, type Prop } from "./idle";
 import { breath as blowing, fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
-import { elbowAt, foldTo, FOREARM, reachFor, REST, SHOULDER, wrist } from "./arm";
+import { joint, limb, marks, reachFor, SHOULDER, softBend, type Pose } from "./arm";
 import { makeRig } from "./rig";
 import { approach, blinker, clamp, drift, hold, mix, smooth, speech, spring, type Track } from "./motion";
 
@@ -47,7 +47,7 @@ export function makeMonster(scene: T.Scene) {
     placeholder.position.y = 40;
     root.add(placeholder);
   });
-  const { head, face, body, arms, fores, stands, legs, bag, shared } = rig;
+  const { head, face, body, arms, over, under, stands, legs, bag, shared } = rig;
   const s = {
     yaw: spring(1.75, 0.78),
     pitch: spring(2.2, 0.68),
@@ -86,8 +86,13 @@ export function makeMonster(scene: T.Scene) {
     worry: spring(3.4, 0.9),
     armL: spring(2.7, 0.62),
     armR: spring(2.5, 0.62),
-    curlL: spring(3.3, 0.33),
-    curlR: spring(3.1, 0.33),
+    // Smaller joints are lighter: quicker to follow, slower to settle.
+    elbowL: spring(3.1, 0.52),
+    elbowR: spring(2.9, 0.52),
+    wristL: spring(4.4, 0.36),
+    wristR: spring(4.2, 0.36),
+    palmL: spring(3.4, 0.95),
+    palmR: spring(3.4, 0.95),
     reachL: spring(3, 0.9),
     reachR: spring(3, 0.9),
     hugL: spring(3, 0.8),
@@ -835,98 +840,104 @@ export function makeMonster(scene: T.Scene) {
     const paws: number[][] = [];
     arms.forEach((arm, i) => {
       const d = i * 2 - 1,
-        moving = i ? "armR" : "armL";
-      const angle = s[moving],
-        curl = i ? s.curlR : s.curlL;
-      const across = clamp((i ? s.reachR : s.reachL).to(i ? reachR : reachL, dt)),
-        hug = clamp((i ? s.hugR : s.hugL).to(i ? hugR : hugL, dt));
+        side = i ? "R" : "L";
+      const upper = s[`arm${side}`],
+        lower = s[`elbow${side}`],
+        hand = s[`wrist${side}`];
+      const across = clamp(s[`reach${side}`].to(i ? reachR : reachL, dt)),
+        hug = clamp(s[`hug${side}`].to(i ? hugR : hugL, dt));
       const tipping = i ? tip : 0,
         patting = i ? 0 : clamp(adjust, -0.4, 1.2);
-      // Paws that come right in to him fold at the elbow: how much, how far the
-      // upper arm swings out for it, and where the paw goes.
+      const at = rig.carried(SHOULDER[i][0], SHOULDER[i][1]);
+      // The shoulder comes up with the arm.
+      const shrug = smooth(upper.x, 0.3, 1.9);
+      const x = at[0] + jitter * 0.7 - d * 10 * shrug,
+        y = at[1] + 24 * shrug + 9 * patting - 22 * brace + s.lift.x * 0.25 * (1 - brace);
+
+      // A free arm goes up from the shoulder first, and the elbow does the rest.
+      const raise = i ? armR : armL,
+        most = Math.max(0, raise);
+      const free = 0.42 * raise + 0.1 * most * most;
+      const pose: Pose = {
+        shoulder: free - 0.2 * patting,
+        elbow: 1.2 * raise - free + 0.75 * (i ? curlR : curlL) + (i ? g.wag : 0) - 0.3 * patting,
+        wrist: 0,
+        upper: 1,
+        fore: 1,
+      };
+      // Paws with somewhere to be: how much, where, how high the elbow would
+      // like to be for it, and how the arm gets there. An arm pointing at us
+      // looks short above the elbow and long below it.
       const circle = elapsed * 15 + i * 2,
         pat = Math.sin(time * 7);
-      const folds: [number, number, [number, number]][] = [
-        [across, -0.12, [lips[0] + d * 34, lips[1] + 14]],
-        [hug, -0.16, rig.carried(512 + d * (92 + 7 * pat), 716 - 5 * pat)],
+      type Touch = [number, [number, number], number, Parameters<typeof reachFor>[4]?];
+      const touches: Touch[] = [
+        [across, [lips[0] + d * 34, lips[1] + 14], -0.3, { upper: 0.95, most: 1.7 }],
+        [hug, rig.carried(512 + d * (92 + 7 * pat), 716 - 5 * pat), 0.12, { upper: 0.9 }],
         [
           rub,
-          0.72 + 0.6 * g.cover,
           // Rubbing his eyes, or right over them for peekaboo.
           rig.onHead(
             514 + d * (98 - 46 * g.cover + 7 * (1 - g.cover) * Math.cos(circle)),
             456 - 60 * g.cover + 6 * (1 - g.cover) * Math.sin(circle),
             130,
           ),
+          0.4 + 0.3 * g.cover,
+          { bend: -3.9, upper: 0.8 + 0.25 * g.cover, most: 1.6 + 0.2 * g.cover },
         ],
-        [tipping, 1.95, brim],
+        [tipping, [brim[0] + 8, brim[1] - 20], 1.4, { bend: 1.2, upper: 1.3, most: 1.7 }],
+        [brace, [d * 118 + s.sway.x * 0.2, 22], -0.15, { bend: 0, upper: 1.25 }],
       ];
-      const total = across + hug + rub + tipping,
-        fold = Math.min(1, total),
-        mean = (pick: (f: (typeof folds)[number]) => number) =>
-          folds.reduce((sum, f) => sum + f[0] * pick(f), 0) / Math.max(total, 0.001);
-      const bent = curl.to(
-        clamp((i ? curlR : curlL) - 0.055 * V(moving), -1, 1) * (1 - brace) * (1 - fold) - 0.12 * brace,
-        dt,
-      );
-      const at = rig.carried(SHOULDER[i][0], SHOULDER[i][1]);
-      const x = at[0] + jitter * 0.7,
-        y = at[1] + 9 * patting - 22 * brace + s.lift.x * 0.25 * (1 - brace);
-      let want = (i ? armR : armL) - 0.42 * patting,
-        far = 1 + 0.25 * tipping;
-      want = mix(
-        want,
-        mean((f) => f[1]),
-        fold,
-      );
-      const touch = (k: number, [px, py]: [number, number]) => {
-        if (k < 0.002) return;
-        const [turn, reach] = reachFor(i, d * bent * 1.35, px - x, py - y);
-        want = mix(want, turn, k);
-        far = mix(far, reach, k);
-      };
-      touch(brace, [d * 118 + s.sway.x * 0.2, 22]);
-      angle.to(want, dt);
-      arm.move.value.set(x - (SHOULDER[i][0] - 512), y - (891 - SHOULDER[i][1]), 50 * patting);
-      // Longer reaches come from the arm more than from the paw.
-      arm.stretch.value.set(1 + (far - 1) * 0.55, far);
-      arm.turn.value.set(0, 0, d * angle.x - s.sway.x * 0.0009);
-      arm.curl.value = d * bent * 1.35;
-      arm.palm.value = smooth(angle.x, 0.6, 1.05) * (1 - tipping);
-      arm.drag.value.set(s.dragX.x * 0.7 - 0.03 * d * V(moving), s.dragY.x * 0.7);
-      rig.order(moving, angle.x > 1.2 && !fold ? 24 : 18);
-      const [handX, handY] = wrist(i, arm.turn.value.z, arm.curl.value, far);
-      let from = [x, y],
-        to = [x + handX, y + handY];
-
-      const fore = fores[i],
-        reveal = smooth(fold, 0.02, 0.16);
-      arm.cut.value = fore.cut.value = reveal;
-      rig.show("fore" + i, fold > 0.02);
-      if (fold > 0.02) {
-        const [ax, ay] = REST[i],
-          bend = elbowAt(i, arm.turn.value.z, far, arm.stretch.value.x);
-        const ex = x + bend[0],
-          ey = y + bend[1];
-        const px = mean((f) => f[2][0]),
-          py = mean((f) => f[2][1]);
-        const [turn, reach] = foldTo(i, px - ex, py - ey);
-        // Part way he brings the paw towards us, so the arm looks shorter.
-        const swing = mix(angle.x + bent, turn, fold),
-          length2 = mix(far, reach, fold) * (1 - 0.22 * Math.sin(Math.PI * fold));
-        fore.move.value.set(ex - (fore.pivot.value.x - 512), ey - (891 - fore.pivot.value.y), 70 * fold);
-        fore.stretch.value.set(1 + (length2 - 1) * 0.4, length2);
-        fore.turn.value.set(0, 0, d * swing);
-        fore.palm.value = arm.palm.value * (1 - fold);
-        fore.drag.value.copy(arm.drag.value);
-        fore.fade.value = smooth(fold, 0.02, 0.1);
-        // In front of his face, but under his chin when the paw is on his tummy.
-        rig.order("fore" + i, across + rub + tipping > hug ? 24 : 19);
-        const roll = Math.atan2(ay, ax) + d * swing;
-        from = [mix(x, ex, fold), mix(y, ey, fold)];
-        to = [ex + Math.cos(roll) * FOREARM * length2, ey + Math.sin(roll) * FOREARM * length2];
+      const total = touches.reduce((sum, [k]) => sum + k, 0),
+        fold = Math.min(1, total);
+      if (total > 0.002) {
+        const to: Pose = { shoulder: 0, elbow: 0, wrist: 0, upper: 0, fore: 0 };
+        for (const [k, [px, py], lift, how] of touches) {
+          if (k <= 0) continue;
+          const there = reachFor(i, px - x, py - y, lift, how);
+          for (const key of ["shoulder", "elbow", "upper", "fore"] as const) to[key] += (there[key] * k) / total;
+        }
+        for (const key of ["shoulder", "elbow", "upper", "fore"] as const) pose[key] = mix(pose[key], to[key], fold);
+        // Part way the paw comes towards us, so the forearm looks shorter.
+        pose.fore *= 1 - 0.16 * Math.sin(Math.PI * fold) * (1 - brace);
       }
-      paws.push([...from, ...to]);
+      // Each joint pulls the next one along: the forearm trails the upper arm,
+      // the paw trails the forearm, and both swing when his body does.
+      const loose = 1 - 0.75 * fold;
+      pose.shoulder = upper.to(pose.shoulder, dt);
+      const pulled = -0.05 * V(`arm${side}`) - 0.0011 * d * V("sway") - 0.0007 * V("lift");
+      pose.elbow = lower.to(pose.elbow + clamp(pulled, -0.45, 0.45) * loose, dt);
+      const trailing = -0.045 * (V(`arm${side}`) + V(`elbow${side}`));
+      pose.wrist = hand.to(clamp(trailing, -0.5, 0.5) * (1 - 0.5 * fold) + 0.12 * clamp(pose.elbow) * loose, dt);
+
+      const turned = smooth(fold - brace, 0.08, 0.5);
+      over[i].fade.value = smooth(turned, 0, 0.5);
+      under[i].fade.value = 1 - smooth(turned, 0.5, 1);
+      rig.show("over" + i, turned > 0);
+      rig.show("fore" + i, turned < 1);
+
+      const palm = clamp(s[`palm${side}`].to(smooth(pose.shoulder + pose.elbow, 0.9, 1.5) * (1 - fold), dt));
+      const curl = softBend(pose.elbow);
+      arm.move.value.set(x - (SHOULDER[i][0] - 512), y - (891 - SHOULDER[i][1]), 50 * Math.max(patting, fold));
+      arm.turn.value.set(0, 0, d * pose.shoulder - s.sway.x * 0.0009);
+      arm.reach.value.set(pose.upper, pose.fore);
+      arm.marks.value.set(...marks(i, pose.upper, pose.fore));
+      arm.joint.value.set(...joint(i, pose));
+      arm.curl.value = d * curl;
+      arm.hinge.value = d * (pose.elbow - curl);
+      arm.wrist.value = d * pose.wrist;
+      // Edge on for a moment as the palm turns to us.
+      arm.stretch.value.x = 1 - 0.14 * Math.sin(Math.PI * palm);
+      arm.palm.value = palm;
+      arm.drag.value.set(s.dragX.x * 0.7 - 0.03 * d * V(`arm${side}`), s.dragY.x * 0.7);
+      // The forearm passes in front of his face, but under his chin on its way to his tummy.
+      const front = hug > across + rub + tipping ? 19 : 24;
+      rig.order("fore" + i, front);
+      rig.order("over" + i, front);
+
+      const { elbow, paw } = limb(i, pose),
+        bent = smooth(Math.abs(pose.elbow), 0.3, 1.2);
+      paws.push([x + elbow[0] * bent, y + elbow[1] * bent, x + paw[0], y + paw[1]]);
     });
     body.armA.value.set(paws[0][0], paws[0][1] - 10, paws[0][2] + 5, paws[0][3] - 10);
     body.armB.value.set(paws[1][0], paws[1][1] - 10, paws[1][2] + 5, paws[1][3] - 10);
@@ -962,8 +973,14 @@ export function makeMonster(scene: T.Scene) {
         hip - (891 - SHOULDER[i][1]) + Math.max(0, step) * 15,
         0,
       );
-      leg.stretch.value.set(1.16 * Math.min(1, scale + 0.15), scale);
-      leg.turn.value.set(0, 0, -d * 0.6);
+      // The knee gives as the foot comes up, and the foot stays level.
+      const knee = Math.max(0, step);
+      leg.stretch.value.x = 1.16 * Math.min(1, scale + 0.15);
+      leg.reach.value.set(scale, scale * (1 - 0.12 * knee));
+      leg.marks.value.set(...marks(i, leg.reach.value.x, leg.reach.value.y));
+      leg.curl.value = -d * 0.42 * knee;
+      leg.wrist.value = d * 0.3 * knee;
+      leg.turn.value.set(0, 0, d * (0.2 * knee - 0.6));
       leg.drag.value.set(s.dragX.x, 0);
       rig.show("stand" + i, stand > 0.05);
     });
