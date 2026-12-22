@@ -407,3 +407,38 @@ textarea {
   width: 17px;
   margin-inline: 2px;
 }
+#room-controls {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#room-controls button {
+  position: absolute;
+  pointer-events: auto;
+  background: transparent;
+  border: none;
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: none;
+  transition: none;
+  scale: 1;
+}
+#room-controls button:focus-visible {
+  outline: 2px solid #ffe3a2;
+  outline-offset: -3px;
+}
+h1 {
+  pointer-events: none;
+}
+#version {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(6px, env(safe-area-inset-bottom));
+  color: #fff7e2bc;
+  font: 600 12px/1 Fredoka;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  text-shadow: 0 1px 3px #241835;
+}

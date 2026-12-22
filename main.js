@@ -1,3 +1,4 @@
+import { roomEffects } from "./room.js";
 import { drawProps } from "./idle.js";
 import {
   shuffleBag,
@@ -160,6 +161,7 @@ const bg = plane(
   }),
   -500,
 );
+const updateRoom = roomEffects(bg, play);
 const shadow = plane(
   texture(128, 128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -705,6 +707,16 @@ renderer.setAnimationLoop((ms) => {
     m.material.opacity = dust ? 0.45 * Math.sin(f * Math.PI) : 1 - f * f;
     m.scale.setScalar(dust ? 10 + x * 10 : crumb ? 22 : 16 + y * 22);
     m.rotation.z = !crumb && burst === "heart" ? 0 : x * f * 6;
+  });
+  updateRoom({
+    petSize: size,
+    W,
+    H,
+    cam,
+    t,
+    still,
+    blocked: state === "safe" || listening || state === "eat",
+    quiet: t - typed < 1.6,
   });
   renderer.render(scene, cam);
 });
