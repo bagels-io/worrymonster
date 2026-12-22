@@ -5,7 +5,7 @@ const p = await b.newPage({ viewport: { width: 390, height: 844 } });
 p.on("pageerror", console.error);
 const root = process.env.TEST_URL || "http://localhost:5183";
 const held = [];
-for (const asset of ["gestures.jpg", "reply-20.mp3"]) {
+for (const asset of ["gestures.webp", "reply-20.mp3"]) {
   const gate = Promise.withResolvers();
   const seen = Promise.withResolvers();
   held.push({ gate, seen });
@@ -47,7 +47,7 @@ await p.waitForSelector("#again", { state: "hidden", timeout: 30000 });
 assert.equal(await p.evaluate(() => document.body.dataset.state), "idle");
 await p.setViewportSize({ width: 1366, height: 768 });
 await p.emulateMedia({ reducedMotion: "reduce" });
-await p.route("**/chew.png", (r) => r.abort());
+await p.route("**/chew.webp", (r) => r.abort());
 await p.route("**/gulp.mp3", (r) => r.abort());
 await p.reload();
 await p.waitForSelector("#wake");

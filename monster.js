@@ -13,6 +13,17 @@ const masks = {
   left: "M180 522L325 540L366 589L312 653Q291 679 283 729L180 767Z",
   right: "M846 521L693 539L650 584L679 646Q706 690 727 744L850 769Z",
 };
+// Only the pixels around each mask need cleaning: x, y, width, height.
+const boxes = {
+  feet: [240, 740, 550, 172],
+  upLeft: [159, 457, 229, 191],
+  upRight: [637, 448, 214, 205],
+  head: [180, 160, 675, 471],
+  torso: [257, 532, 500, 385],
+  left: [180, 522, 187, 245],
+  right: [650, 521, 200, 248],
+};
+const textures = [];
 function canvas() {
   const c = document.createElement("canvas");
   c.width = c.height = 1024;
@@ -20,7 +31,7 @@ function canvas() {
 }
 async function load(name) {
   const img = new Image();
-  img.src = "/img/" + name + (name.includes(".") ? "" : ".png");
+  img.src = "/img/" + name + ".webp";
   await img.decode();
   return img;
 }
@@ -83,37 +94,29 @@ const maskCache = {};
 function maskAlpha(mask) {
   if (maskCache[mask]) return maskCache[mask];
   const c = canvas();
-  c.filter = "blur(3px)";
+  // A soft shadow cast from off to the side. Safari has no canvas blur filter.
+  c.shadowColor = "white";
+  c.shadowBlur = 6;
+  c.shadowOffsetX = 2048;
+  c.translate(-2048, 0);
   c.fill(new Path2D(masks[mask]));
   const rgba = c.getImageData(0, 0, 1024, 1024).data,
     alpha = new Uint8Array(1024 * 1024);
-  let [x0, y0, x1, y1] = [1024, 1024, 0, 0];
-  for (let i = 0; i < alpha.length; i++) {
-    if (!(alpha[i] = rgba[i * 4 + 3])) continue;
-    const x = i & 1023,
-      y = i >> 10;
-    x0 = Math.min(x0, x);
-    x1 = Math.max(x1, x);
-    y0 = Math.min(y0, y);
-    y1 = Math.max(y1, y);
-  }
-  // Leave room to measure the distance to edges just outside the part.
-  const pad = 2 * RIM,
-    box = [
-      Math.max(0, x0 - pad),
-      Math.max(0, y0 - pad),
-      Math.min(1024, x1 + pad),
-      Math.min(1024, y1 + pad),
-    ];
-  return (maskCache[mask] = { alpha, box });
+  for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3];
+  return (maskCache[mask] = alpha);
 }
 function material(src, mask) {
   const c = canvas();
   c.drawImage(src, 0, 0);
   const pixels = c.getImageData(0, 0, 1024, 1024),
     d = pixels.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (!d[i + 3]) continue;
+  // Leave room to measure the distance to edges just outside the part.
+  const [x, y, w, h] = boxes[mask],
+    pad = 2 * RIM,
+    box = [x - pad, y - pad, x + w + pad, y + h + pad];
+  for (let p = box[1] * 1024; p < box[3] * 1024; p++) {
+    const i = p * 4;
+    if ((p & 1023) < box[0] || (p & 1023) >= box[2] || !d[i + 3]) continue;
     const peak = Math.max(d[i], d[i + 2]),
       g = d[i + 1];
     if (g < 65 || g < peak + 10) continue;
@@ -128,7 +131,7 @@ function material(src, mask) {
     d[i + 2] *= edge;
     d[i + 1] = Math.min(peak * 0.88, g) * edge;
   }
-  const { alpha, box } = maskAlpha(mask);
+  const alpha = maskAlpha(mask);
   cleanEdge(d, 1024, box);
   // Cut the part out last, so only the real silhouette counts as an edge.
   // Keep the colour under transparent pixels: a canvas would turn it black
@@ -144,6 +147,7 @@ function material(src, mask) {
   tex.needsUpdate = true;
   tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = 4;
+  textures.push(tex);
   return new T.MeshLambertMaterial({
     map: tex,
     alphaTest: 0.06,
@@ -164,20 +168,25 @@ function face(base, feature, eyes, mouth) {
   const c = canvas();
   c.drawImage(base, 0, 0);
   const patch = canvas();
-  patch.filter = "blur(6px)";
+  // Draw off to the side and keep only the soft shadow. Safari has no canvas
+  // blur filter, which left hard edges around his eyes and mouth.
+  const aside = 2048;
+  patch.shadowColor = "white";
+  patch.shadowBlur = 12;
+  patch.shadowOffsetX = aside;
   patch.fillStyle = "white";
   patch.beginPath();
   if (eyes)
     for (const x of [430, 598]) {
-      patch.moveTo(x + 59, 436);
-      patch.ellipse(x, 436, 59, 48, 0, 0, 7);
+      patch.moveTo(x - aside + 59, 436);
+      patch.ellipse(x - aside, 436, 59, 48, 0, 0, 7);
     }
   if (mouth) {
-    patch.moveTo(626, 526);
-    patch.ellipse(516, 526, 110, 52, 0, 0, 7);
+    patch.moveTo(626 - aside, 526);
+    patch.ellipse(516 - aside, 526, 110, 52, 0, 0, 7);
   }
   patch.fill();
-  patch.filter = "none";
+  patch.shadowColor = "transparent";
   patch.globalCompositeOperation = "source-in";
   patch.drawImage(feature, 0, 0);
   c.drawImage(patch.canvas, 0, 0);
@@ -231,6 +240,7 @@ function palmBlend(arm, raised, d) {
   c.drawImage(raised.map.userData.canvas, -x, -588);
   const palm = new T.CanvasTexture(c.canvas);
   palm.colorSpace = T.SRGBColorSpace;
+  textures.push(palm);
   const blend = (arm.userData.blend = { value: 0 });
   const mat = arm.material,
     coat = mat.onBeforeCompile;
@@ -256,6 +266,7 @@ function palmBlend(arm, raised, d) {
    `,
       );
   };
+  textures.splice(textures.indexOf(raised.map), 1);
   raised.map.dispose();
   raised.dispose();
 }
@@ -308,8 +319,8 @@ export function makeMonster(scene) {
 
   const readyAssets = Promise.allSettled([
     ...["idle", "chew", "open", "burp"].map(load),
-    load("turnaround.jpg"),
-    load("gestures.jpg"),
+    load("turnaround"),
+    load("gestures"),
   ]);
   const faces = {};
   const { apply, uniforms } = coatMotion();
@@ -747,5 +758,5 @@ export function makeMonster(scene) {
     });
     return moment.props;
   }
-  return { root, animate, ready };
+  return { root, animate, ready, textures };
 }

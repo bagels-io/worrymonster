@@ -11,6 +11,7 @@ PORT="${PORT:-3301}"   # keep in step with ecosystem.config.cjs and the infra si
 npm ci --no-audit --no-fund
 npm test
 npm run build
+find dist/assets -type f -mtime +7 -delete
 
 PORT="$PORT" pm2 startOrReload ecosystem.config.cjs --update-env
 pm2 save
