@@ -1,4 +1,4 @@
-import { roomEffects } from "./room.js";
+import { cloudReady, roomEffects } from "./room.js";
 import { drawProps } from "./idle.js";
 import {
   shuffleBag,
@@ -727,7 +727,7 @@ function drawFrame(ms) {
 }
 async function loadRoom() {
   const room = new Image();
-  room.src = "/img/bg.jpg";
+  room.src = "/img/room.jpg";
   await room.decode();
 
   const { width: w, height: h } = room;
@@ -758,6 +758,7 @@ async function startApp() {
   await Promise.allSettled([
     monsterReady,
     loadRoom(),
+    cloudReady,
     audioReady,
     logo.decode().catch(() => {
       $("h1").textContent = "Worry Monster";
