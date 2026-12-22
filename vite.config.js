@@ -1,9 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { defineConfig } from "vite";
+import { createCounter } from "./counter.js";
 
 // Resolve per HTML request in development and once at production build time.
 export default defineConfig({
   plugins: [
+    {
+      name: "worry-count",
+      configureServer(server) {
+        server.middlewares.use(
+          "/api/count",
+          createCounter(process.env.COUNT_FILE || "data/total.json"),
+        );
+      },
+    },
     {
       name: "commit-count",
       transformIndexHtml(html) {

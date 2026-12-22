@@ -41,19 +41,37 @@ const $ = (s) => document.querySelector(s),
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 let state = "sleep",
   n = 0,
+  total = null,
   start = 0,
   jig = -10,
   pose = "",
   cut = -1,
   paper,
   muted = false;
+// This visitor's own count: he grows a little with each of their first ten.
 try {
   n = Math.max(0, parseInt(localStorage.getItem("eaten")) || 0);
 } catch {}
-function updateCount() {
-  $("#count").textContent = n;
+// Everyone's total, so it only ever goes up. The worry itself is never sent.
+function updateCount(value) {
+  if (!Number.isSafeInteger(value)) return;
+  total = Math.max(total ?? 0, value);
+  $("#count").textContent = total.toLocaleString("en-GB");
+  delete $("#badge").dataset.waiting;
 }
-updateCount();
+async function syncCount(method = "GET") {
+  try {
+    const res = await fetch("/api/count", {
+      method,
+      keepalive: method === "POST",
+    });
+    if (res.ok) updateCount((await res.json()).total);
+  } catch {}
+}
+syncCount();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) syncCount();
+});
 const ctx = new AudioContext(),
   gain = ctx.createGain(),
   buffers = {};
@@ -344,7 +362,11 @@ $("#feed").onclick = () => {
 };
 function finish() {
   n++;
-  updateCount();
+  try {
+    localStorage.setItem("eaten", n);
+  } catch {}
+  if (total !== null) updateCount(total + 1);
+  syncCount("POST");
   if (!reduced.matches)
     $("#count").animate(
       [
@@ -355,9 +377,6 @@ function finish() {
       ],
       { duration: 530, easing: "ease-out" },
     );
-  try {
-    localStorage.setItem("eaten", n);
-  } catch {}
   const last = pickReply();
   $("p").textContent = replies[last];
 
