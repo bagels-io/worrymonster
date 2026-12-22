@@ -80,6 +80,7 @@ const rest = () => ({
   armL: 0,
   armR: 0,
   curl: 0,
+  wag: 0,
   earL: 0,
   earR: 0,
   toesL: 0,
@@ -419,7 +420,10 @@ export function gesture(name: Gesture | null, t: number) {
     }
     case "wave": {
       const k = hold(t, 0.05, 2.45, 0.42, 0.5);
-      p.armR = (1.86 + 0.27 * Math.sin((t - 0.4) * 13) * hold(t, 0.4, 2.1, 0.2)) * k;
+      // From the elbow, with the shoulder only just joining in.
+      const swing = Math.sin((t - 0.4) * 12) * hold(t, 0.4, 2.15, 0.25);
+      p.armR = (1.72 + 0.05 * swing) * k;
+      p.wag = 0.4 * swing;
       p.curl = 0.3 * k;
       p.tilt = 0.11 * k;
       p.lean = -7 * k;
@@ -651,7 +655,8 @@ export function gesture(name: Gesture | null, t: number) {
       p.lift = 27 * jump;
       p.squash = 0.06 * jump;
       p.armL = 1 * jump + 0.35 * laugh;
-      p.armR = 1 * jump + (1.6 + 0.25 * Math.sin(t * 12)) * laugh;
+      p.armR = 1 * jump + 1.6 * laugh;
+      p.wag = 0.36 * Math.sin(t * 12) * laugh;
       p.ooh = 0.85 * jump;
       p.brow = 1.3 * jump + 0.4 * laugh;
       p.pupil = -0.7 * jump;
