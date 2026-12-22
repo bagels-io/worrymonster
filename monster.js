@@ -24,11 +24,91 @@ async function load(name) {
   await img.decode();
   return img;
 }
+// The studio backdrop leaves a pale outline in the fur. Recolour the outer
+// few pixels from the nearest clean fur, let them fall into shade and
+// feather them, so he melts into the dim room instead of being cut out.
+const RIM = 11;
+function cleanEdge(d, w, [x0, y0, x1, y1]) {
+  const depth = new Uint8Array(w * w),
+    reach = new Uint8Array(w * w).fill(255),
+    from = new Int32Array(w * w);
+  for (let y = y0; y < y1; y++)
+    for (let i = y * w + x0, end = y * w + x1; i < end; i++)
+      depth[i] = d[i * 4 + 3] < 128 ? 0 : 255;
+  // Two sweeps give each pixel its distance from the backdrop, then two more
+  // find the closest pixel deep enough in the fur to have a clean colour.
+  for (let y = y0 + 1; y < y1; y++)
+    for (let i = y * w + x0 + 1, end = y * w + x1; i < end; i++) {
+      const near = Math.min(depth[i - 1], depth[i - w]) + 1;
+      if (near < depth[i]) depth[i] = near;
+    }
+  for (let y = y1 - 2; y >= y0; y--)
+    for (let i = y * w + x1 - 2, end = y * w + x0; i >= end; i--) {
+      const near = Math.min(depth[i + 1], depth[i + w]) + 1;
+      if (near < depth[i]) depth[i] = near;
+      if (depth[i] >= RIM) {
+        reach[i] = 0;
+        from[i] = i;
+      }
+    }
+  for (let y = y0 + 1; y < y1; y++)
+    for (let i = y * w + x0 + 1, end = y * w + x1; i < end; i++) {
+      const j = reach[i - 1] < reach[i - w] ? i - 1 : i - w;
+      if (reach[j] + 1 < reach[i]) {
+        reach[i] = reach[j] + 1;
+        from[i] = from[j];
+      }
+    }
+  for (let y = y1 - 2; y >= y0; y--)
+    for (let i = y * w + x1 - 2, end = y * w + x0; i >= end; i--) {
+      const j = reach[i + 1] < reach[i + w] ? i + 1 : i + w;
+      if (reach[j] + 1 < reach[i]) {
+        reach[i] = reach[j] + 1;
+        from[i] = from[j];
+      }
+    }
+  for (let y = y0; y < y1; y++)
+    for (let i = y * w + x0, end = y * w + x1; i < end; i++) {
+      if (depth[i] >= RIM || reach[i] > RIM * 3) continue;
+      const mix = Math.min(1, (RIM - depth[i]) / (RIM * 0.6)),
+        shade = 0.52 + (0.48 * depth[i]) / RIM,
+        a = i * 4,
+        b = from[i] * 4;
+      for (let k = 0; k < 3; k++)
+        d[a + k] = (d[a + k] + (d[b + k] - d[a + k]) * mix) * shade;
+      d[a + 3] *= Math.min(1, depth[i] / 7) ** 1.3;
+    }
+}
+const maskCache = {};
+function maskAlpha(mask) {
+  if (maskCache[mask]) return maskCache[mask];
+  const c = canvas();
+  c.filter = "blur(3px)";
+  c.fill(new Path2D(masks[mask]));
+  const rgba = c.getImageData(0, 0, 1024, 1024).data,
+    alpha = new Uint8Array(1024 * 1024);
+  let [x0, y0, x1, y1] = [1024, 1024, 0, 0];
+  for (let i = 0; i < alpha.length; i++) {
+    if (!(alpha[i] = rgba[i * 4 + 3])) continue;
+    const x = i & 1023,
+      y = i >> 10;
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  // Leave room to measure the distance to edges just outside the part.
+  const pad = 2 * RIM,
+    box = [
+      Math.max(0, x0 - pad),
+      Math.max(0, y0 - pad),
+      Math.min(1024, x1 + pad),
+      Math.min(1024, y1 + pad),
+    ];
+  return (maskCache[mask] = { alpha, box });
+}
 function material(src, mask) {
   const c = canvas();
-  c.fillStyle = "#fff";
-  c.fill(new Path2D(masks[mask]));
-  c.globalCompositeOperation = "source-in";
   c.drawImage(src, 0, 0);
   const pixels = c.getImageData(0, 0, 1024, 1024),
     d = pixels.data;
@@ -48,11 +128,27 @@ function material(src, mask) {
     d[i + 2] *= edge;
     d[i + 1] = Math.min(peak * 0.88, g) * edge;
   }
+  const { alpha, box } = maskAlpha(mask);
+  cleanEdge(d, 1024, box);
+  // Cut the part out last, so only the real silhouette counts as an edge.
+  // Keep the colour under transparent pixels: a canvas would turn it black
+  // and draw a dark line along every joint.
+  for (let i = 3; i < d.length; i += 4) d[i] *= alpha[i >> 2] / 255;
   c.putImageData(pixels, 0, 0);
-  const tex = new T.CanvasTexture(c.canvas);
+  const tex = new T.DataTexture(new Uint8Array(d.buffer), 1024, 1024);
+  tex.userData.canvas = c.canvas;
+  tex.flipY = true;
+  tex.magFilter = T.LinearFilter;
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
   tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = 4;
-  return new T.MeshLambertMaterial({ map: tex, alphaTest: 0.38 });
+  return new T.MeshLambertMaterial({
+    map: tex,
+    alphaTest: 0.06,
+    transparent: true,
+  });
 }
 // The burp photo has a paw against the left cheek. Reflect the clear
 // fur up to the lip so the entire sleeping smile can be replaced.
@@ -132,7 +228,7 @@ function palmBlend(arm, raised, d) {
     x = 512 + d * 177;
   c.translate(x, 588);
   c.rotate(d * 1.61);
-  c.drawImage(raised.map.image, -x, -588);
+  c.drawImage(raised.map.userData.canvas, -x, -588);
   const palm = new T.CanvasTexture(c.canvas);
   palm.colorSpace = T.SRGBColorSpace;
   const blend = (arm.userData.blend = { value: 0 });
@@ -205,6 +301,9 @@ export function makeMonster(scene) {
     fallback,
   );
   const arms = [-1, 1].map((d) => sculptArm(rig, d, fallback));
+  // Soft fur edges need whatever is behind them drawn first.
+  body.renderOrder = 1;
+  head.renderOrder = 3;
   let hasLegs = false;
 
   const readyAssets = Promise.allSettled([
@@ -635,6 +734,7 @@ export function makeMonster(scene) {
         tuck * 90 +
         brace * 103 +
         (i ? 135 * tip : 0);
+      arm.renderOrder = arm.position.z > 90 ? 4 : 2;
       arm.scale.set(
         1 + rub * 0.13,
         1 + tuck * 0.2 + rub * 0.18 + brace * 0.72 + (i ? 0.71 * tip : 0),

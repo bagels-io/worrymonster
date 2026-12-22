@@ -164,6 +164,7 @@ function plane(map, z, segments = 1) {
     }),
   );
   m.position.z = z;
+  if (z > 0) m.renderOrder = 5; // after the monster's soft edges
   scene.add(m);
   return m;
 }
@@ -556,10 +557,10 @@ function drawFrame(ms) {
   const depthOffset = -0.37 * size;
   const spread = 1 - depthOffset / cam.position.z;
   shadow.position.z = depthOffset;
-  shadow.position.y = (base + size * 0.023) * spread;
+  shadow.position.y = (base + size * 0.015) * spread;
   shadow.scale.set(
-    size * (1.04 - 0.2 * standing) * spread,
-    size * 0.14 * spread,
+    size * (1.22 - 0.2 * standing) * spread,
+    size * 0.27 * spread,
     1,
   );
   contacts.forEach((m, i) => {
@@ -568,7 +569,7 @@ function drawFrame(ms) {
       (base + size * 0.006) * spread,
       depthOffset + 1,
     );
-    m.scale.set(size * 0.34, size * 0.064, 1);
+    m.scale.set(size * 0.4, size * 0.085, 1);
   });
   Object.assign(pet.style, {
     width: size + "px",
