@@ -76,6 +76,8 @@ let state: State = "sleep",
 try {
   n = Math.max(0, parseInt(localStorage.getItem("eaten") ?? "") || 0);
 } catch {}
+// Growing waits for the next visit, so his size never changes while they watch.
+const grown = n;
 // Everyone's total, so it only ever goes up. The worry itself is never sent.
 function updateCount(value: number) {
   if (!Number.isSafeInteger(value)) return;
@@ -809,11 +811,12 @@ function drawFrame(ms: number) {
   const sleeping = state === "sleep";
   const floor = sleeping
     ? H * 0.79
-    : state === "happy" || state === "safe"
+    : state === "safe"
       ? Math.min(H * 0.76, H * 0.91 - 188)
       : Math.min(H * 0.795, H * 0.95 - 134);
   const target =
-    Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) * (1 + 0.03 * Math.min(n, 10));
+    Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) *
+    (1 + 0.03 * Math.min(grown, 10));
   const settle = still || !size ? 1e3 : 7.5;
   size = approach(size, target, settle, dt || 1);
   base = approach(base, H / 2 - floor, settle, dt || 1);

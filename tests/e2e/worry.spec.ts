@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 // textContent, as innerText is empty while the splash still hides the badge.
 const eaten = async (page: Page) => Number.parseInt((await page.locator("#count").textContent())!.replaceAll(",", ""));
+// Where he is and how big: the button over him follows both.
+const place = async (page: Page) => (await page.locator("#pet").getAttribute("style"))!;
 const noSidewaysScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
@@ -54,12 +56,26 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
 
   await page.fill("textarea", "tomorrow");
   await noSidewaysScroll(page);
+  const settled = async () => {
+    const before = await place(page);
+    await page.waitForTimeout(500);
+    return before === (await place(page));
+  };
+  await expect.poll(settled).toBe(true);
+  // From here on he keeps his place and his size.
+  await page.evaluate(() => {
+    const pet = document.querySelector("#pet")!;
+    new MutationObserver(() => pet.setAttribute("data-moved", pet.getAttribute("style")!)).observe(pet, {
+      attributeFilter: ["style"],
+    });
+  });
   await page.click("#feed");
   await expect(page.locator("#again")).toBeVisible();
   await expect.poll(() => eaten(page)).toBe(before + 1);
   // Afterwards he goes home by himself, still awake.
   await expect(page.locator("#again")).toBeHidden();
   await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
+  await expect(page.locator("#pet")).not.toHaveAttribute("data-moved");
 });
 
 test("a magic word sets off a show, and things in his room can be tapped", async ({ page }) => {

@@ -41,7 +41,7 @@ The stack and the reasons for it: ~/code/switchboard/docs/STACK.md.
 
 ## Privacy and audio
 
-Only the total number of worries eaten by everyone is saved, on the server through `/api/count`. Each browser also remembers its own count, which makes him grow a little. The worries themselves never leave the browser. English speech recognition runs in the browser using vosk-browser and the bundled Vosk small English US 0.15 model (Apache 2.0). Voice input downloads the model on demand. The safety check uses a local phrase list and cannot identify every unsafe situation. The help link opens a separate website.
+Only the total number of worries eaten by everyone is saved, on the server through `/api/count`. Each browser also remembers its own count, which makes him grow a little between visits (never while you watch). The worries themselves never leave the browser. English speech recognition runs in the browser using vosk-browser and the bundled Vosk small English US 0.15 model (Apache 2.0). Voice input downloads the model on demand. The safety check uses a local phrase list and cannot identify every unsafe situation. The help link opens a separate website.
 
 The lullaby is queued on page load. Some browsers require interaction before audible playback. Voice replies in `src/monster/replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
 
