@@ -58,8 +58,23 @@ The monster is a stack of layers cut from the reference drawings: hat, head, paw
 | `rig.ts`, `arm.ts`     | Drawing: bends the layers, paints his face, grows and lights the fur, solves his reaches.  |
 | `motion.ts`            | Springs, blinks and lip sync. It reads the recorded voices, so his mouth fits the words.   |
 | `sparks.ts`            | Small floating things: Zs, dust, crumbs, hearts and confetti.                              |
+| `fx.ts`                | Fire, smoke, bubbles, fireworks and the light they throw, drawn in one go on the GPU.      |
+| `shows.ts`             | The shows: what appears when, and his part in each.                                        |
+| `synth.ts`             | Their sounds, made in the browser, so there are no files to load.                          |
+| `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                     |
+| `seasons.ts`           | What is going on outside the windows at those times.                                       |
 
 Open `/sleep-options.html` to compare alternative sleep animations.
+
+## Easter eggs
+
+- **Magic words**, when they are the whole note: dragon, boo, disco, party time, bubbles, rainbow, yay, space, snow, thank you and good night, with a few other spellings of each in `magic.ts`. "Abracadabra" picks one. Every tenth worry gets fireworks.
+- **Spicy worries.** Some notes catch fire and come back out as dragon breath, but never one that mentions fire.
+- **Things to tap:** his horns, his nose, his tummy six times quickly, bubbles and balloons, the toy box, the teddy, the moon and the lamps.
+- **Outside the windows:** snow and a sleigh in December, fireworks at New Year and on Bonfire Night, hearts on Valentine's Day, bats and a small ghost at Halloween.
+- **At a keyboard:** ↑ ↑ ↓ ↓ ← → ← → B A.
+
+A magic word has to be something nobody would write as a worry: "fire", "ghosts" and "party" are left out on purpose. The safety check always comes first. With reduced motion turned on in the browser, there are no shows.
 
 ### Favicon prompt
 

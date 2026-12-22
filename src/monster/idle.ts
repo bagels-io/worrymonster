@@ -14,9 +14,28 @@ export const gestures = [
   "comet",
   "listen",
   "hum",
+  "candles",
+  "hiccup",
+  "firefly",
+  "bubble",
+  "juggle",
+  "dance",
+  "peekaboo",
 ] as const;
-export type Gesture = (typeof gestures)[number] | "tip" | "stretch" | "curious" | "wave";
-export type Prop = { symbol: string; x: number; y: number; size: number; opacity: number; rotation: number };
+// His part in the shows (see shows.ts). He never does these by himself.
+export const acts = ["roar", "startle", "cheer", "float", "catch", "hug", "snuff"] as const;
+export type Gesture = (typeof gestures)[number] | (typeof acts)[number] | "tip" | "stretch" | "curious" | "wave";
+export type Spot = "base" | "mouth" | "nose" | "hornL" | "hornR";
+export type Prop = {
+  symbol: string;
+  x: number;
+  y: number;
+  size: number;
+  opacity: number;
+  rotation: number;
+  /** What x and y are measured from: where he sits, unless it says otherwise. */
+  at?: Spot;
+};
 export const chooseIdle = () => shuffleBag<Gesture>([...gestures, "tip", "stretch", "curious", "wave"]);
 
 // Now and then he yawns in his sleep. Gives the age of the yawn, or null.
@@ -41,9 +60,12 @@ export function sleepYawnClock(random = Math.random) {
 // targets into weight, overlap and follow-through.
 const rest = () => ({
   stand: 0,
+  step: 0,
   brace: 0,
   rub: 0,
+  cover: 0,
   lips: 0,
+  hug: 0,
   yawn: 0,
   bag: 0,
   tip: 0,
@@ -85,8 +107,8 @@ export function gesture(name: Gesture | null, t: number) {
   const p = rest();
   if (t < 0 || t > 4) return p;
   const wave = (start: number, duration: number) => pulse(t - start, duration);
-  const prop = (symbol: string, x: number, y: number, size: number, opacity = 1, rotation = 0) =>
-    p.props.push({ symbol, x, y, size, opacity, rotation });
+  const prop = (symbol: string, x: number, y: number, size: number, opacity = 1, rotation = 0, at?: Spot) =>
+    p.props.push({ symbol, x, y, size, opacity, rotation, at });
   const look = (x: number, y: number, k: number) => {
     p.lookX = x;
     p.lookY = y;
@@ -103,7 +125,8 @@ export function gesture(name: Gesture | null, t: number) {
       p.brace = push + settle;
       p.stand = smooth(t, 0.46, 1.06) * (1 - smooth(t, 3.24, 3.86));
       p.squash = -0.07 * push + 0.07 * wave(0.62, 0.6) - 0.05 * settle - 0.08 * wave(3.66, 0.34);
-      p.lean = 12 * Math.sin((t - 1.2) * 7) * dance;
+      p.step = Math.sin((t - 1.2) * 7) * dance;
+      p.lean = 12 * p.step;
       p.tilt = -0.05 * Math.sin((t - 1.2) * 7) * dance;
       p.nod = 0.2 * push + 0.15 * settle - 0.07 * p.stand;
       p.lift = -34 * push - 24 * settle;
@@ -406,6 +429,327 @@ export function gesture(name: Gesture | null, t: number) {
       p.wide = 0.1;
       p.lids = p.joy = hold(t, 0.8, 1.7, 0.16);
       look(0, 0, k);
+      break;
+    }
+    case "candles": {
+      // A flame pops up on each horn. He looks from one to the other, then huffs them out.
+      const lit = hold(t, 0.3, 3.12, 0.3, 0.1),
+        fill = hold(t, 2.05, 3, 0.7, 0.12),
+        huff = hold(t, 2.96, 3.45, 0.08, 0.25);
+      p.brow = 1 * hold(t, 0.45, 3.1, 0.2) - 0.5 * huff;
+      p.pupil = -0.45 * hold(t, 0.45, 1.2, 0.12);
+      p.ooh = 0.3 * hold(t, 0.5, 2, 0.15) + 0.5 * huff;
+      p.lift = 12 * wave(0.45, 0.4) + 13 * fill - 7 * huff;
+      p.puff = 0.95 * fill;
+      p.nod = -0.1 * hold(t, 0.6, 3.4, 0.4);
+      p.tilt = 0.14 * hold(t, 0.8, 1.45, 0.2) - 0.14 * hold(t, 1.4, 2.05, 0.2);
+      p.wind = 1.5 * huff;
+      p.earL = p.earR = 0.5 * wave(0.45, 0.4) + 0.5 * huff;
+      p.smile = 0.6 * hold(t, 3.3, 4, 0.2);
+      look(1.1 * hold(t, 1.4, 2.1, 0.2) - 1.1 * hold(t, 0.8, 1.45, 0.2), -1.15, hold(t, 0.6, 3.2));
+      for (const [i, at] of (["hornL", "hornR"] as const).entries()) {
+        const d = i ? 1 : -1;
+        if (lit > 0)
+          prop(
+            "flame",
+            0,
+            0,
+            0.16 * lit * (1 + 0.07 * Math.sin(t * 12 + i * 2)),
+            1,
+            0.12 * Math.sin(t * 3 + i) + d * huff,
+            at,
+          );
+        for (let j = 0; j < 3; j++) {
+          const f = (t - 3.1 - j * 0.09) / 0.62;
+          if (f > 0 && f < 1)
+            prop("smoke", d * 0.05 * f, 0.03 + 0.24 * f, 0.08 + 0.13 * f, Math.sin(Math.PI * f), i + j + f, at);
+        }
+      }
+      break;
+    }
+    case "hiccup": {
+      // Two little hiccups of leftover fire, and a paw over his mouth.
+      const hic = [0.45, 1.3].map((at) => wave(at, 0.44)),
+        jump = hic[0] + hic[1],
+        shy = hold(t, 2, 3.7, 0.35, 0.45);
+      p.lift = 25 * jump - 7 * shy;
+      p.squash = 0.075 * jump - 0.02 * shy;
+      p.ooh = 0.8 * jump;
+      p.brow = 1.1 * jump + 0.6 * hold(t, 0.7, 2.6, 0.3);
+      p.pupil = -0.6 * jump;
+      p.hat = 0.8 * jump;
+      p.earL = p.earR = 0.8 * jump - 0.3 * shy;
+      p.armL = p.armR = 0.75 * jump;
+      p.lips = shy;
+      p.worry = 0.5 * shy;
+      p.tilt = 0.12 * shy;
+      p.joy = p.lids = hold(t, 2.9, 3.75, 0.2);
+      look(0.9 * Math.sin((t - 1.8) * 3), 0.1, hold(t, 1.75, 2.9));
+      for (const [i, at] of [0.52, 1.37].entries()) {
+        const d = i ? 1 : -1,
+          f = (t - at) / 0.75,
+          g = (t - at - 0.35) / 1.2;
+        if (f > 0 && f < 1)
+          prop("fireball", d * (0.05 + 0.5 * f), 0.01 + 0.2 * f, 0.1 + 0.26 * f, 1 - f, d * f * 2 + i, "mouth");
+        if (g > 0 && g < 1)
+          prop("smoke", d * (0.42 + 0.1 * g), 0.18 + 0.3 * g, 0.14 + 0.2 * g, Math.sin(Math.PI * g), i + g, "mouth");
+      }
+      break;
+    }
+    case "firefly": {
+      // It lands on the end of his nose. He hardly dares to breathe.
+      const near = smooth(t, 0.1, 1.45) * (1 - smooth(t, 2.75, 3.9)),
+        rest = hold(t, 1.4, 2.75, 0.15, 0.1),
+        d = t < 2 ? 1 : -1,
+        far = 1 - near;
+      const x = far * d * (0.5 + 0.14 * Math.sin(t * 5)) + 0.05 * Math.sin(t * 9) * (1 - rest),
+        y = 0.02 + far * (0.5 + 0.12 * Math.sin(t * 6.4)) + 0.04 * Math.cos(t * 8) * (1 - rest);
+      prop("firefly", x, y, 0.1, Math.min(1, t * 3, (4 - t) * 3) * (0.8 + 0.2 * Math.sin(t * 7)), 0, "nose");
+      p.brow = 0.9 * hold(t, 0.4, 3.3, 0.4);
+      p.pupil = 0.4 * near;
+      p.ooh = 0.2 * hold(t, 0.9, 2.8, 0.4);
+      p.nod = 0.07 * rest;
+      p.scrunch = 0.3 * wave(1.9, 0.5);
+      p.tilt = 0.06 * Math.sin(t * 2) * near;
+      p.earL = 0.5 * hold(t, 1.4, 2.2, 0.2);
+      p.earR = 0.5 * hold(t, 1.9, 2.8, 0.2);
+      p.smile = 0.5 * hold(t, 2.8, 4, 0.4);
+      look(x * 2.4, 0.75 * rest - (y - 0.1) * 2 * (1 - rest), hold(t, 0.05, 3.7));
+      break;
+    }
+    case "bubble": {
+      const fill = hold(t, 0.05, 0.72, 0.4, 0.14),
+        blow = hold(t, 0.6, 1.85, 0.16, 0.2),
+        popped = 3.2;
+      p.puff = 0.9 * fill + 0.3 * blow;
+      p.ooh = 0.42 * blow;
+      p.lift = 9 * fill - 4 * blow;
+      p.nod = -0.06 * fill + 0.05 * blow - 0.12 * hold(t, 2, 3.2, 0.5);
+      p.brow = 0.5 * hold(t, 0.5, 3.1, 0.4) + 0.7 * wave(popped, 0.5);
+      p.pupil = 0.4 * hold(t, 0.7, 3.2, 0.4) - 0.5 * wave(popped, 0.4);
+      p.squash = 0.03 * fill - 0.02 * blow;
+      p.earL = p.earR = 0.7 * wave(popped, 0.45);
+      p.lids = 0.9 * wave(popped, 0.24);
+      p.smile = 0.5 * hold(t, 2, 4, 0.5);
+      const grown = smooth(t, 0.62, 1.8),
+        up = Math.max(0, t - 1.85);
+      const x = 0.05 * Math.sin(up * 4) * Math.min(1, up),
+        y = 0.01 + 0.15 * grown + 0.32 * up + 0.05 * up * up;
+      if (t > 0.62 && t < popped) prop("bubble", x, y, 0.32 * grown * (1 + 0.03 * Math.sin(t * 13)), 1, 0.3, "mouth");
+      look(x * 3, 0.55 - y * 2.2, hold(t, 0.6, 3.4));
+      for (let i = 0; i < 7; i++) {
+        const f = (t - popped) / 0.5,
+          a = i * 0.9;
+        if (f > 0 && f < 1)
+          prop("✧", x + (0.13 + 0.12 * f) * Math.cos(a), y + (0.13 + 0.12 * f) * Math.sin(a), 0.05, 1 - f, a, "mouth");
+      }
+      break;
+    }
+    case "juggle": {
+      const k = hold(t, 0.15, 3.35, 0.45, 0.5),
+        toss = 1.5;
+      p.armL = (0.92 + 0.3 * Math.sin((t * 4 * Math.PI) / toss)) * k;
+      p.armR = (0.92 - 0.3 * Math.sin((t * 4 * Math.PI) / toss)) * k;
+      p.curl = 0.4 * k;
+      p.nod = -0.1 * k;
+      p.brow = 0.6 * k;
+      p.smile = 0.4 * k;
+      p.jaw = 0.16 * k;
+      p.toesL = 0.5 * k * Math.sin(t * 8);
+      p.toesR = -0.5 * k * Math.sin(t * 8);
+      p.lean = 6 * Math.sin((t * 2 * Math.PI) / toss) * k;
+      p.joy = p.lids = hold(t, 3.2, 3.9, 0.2);
+      look(0.8 * Math.sin((t * 2 * Math.PI) / toss), -0.9, k);
+      const away = smooth(t, 3.05, 3.75);
+      for (let i = 0; i < 3; i++) {
+        const f = (t / toss + i / 3) % 1,
+          back = f >= 0.5,
+          g = (f * 2) % 1,
+          x = (back ? 1 : -1) * 0.38 * (1 - 2 * g);
+        prop(
+          "star",
+          x * (1 + away),
+          0.44 + 2.75 * g * (1 - g) + 0.4 * away,
+          0.13 * smooth(t, 0.1 + i * 0.12, 0.45 + i * 0.12) * (1 - away),
+          1,
+          t * 4 + i,
+        );
+      }
+      break;
+    }
+    case "dance": {
+      // Up on his feet. The middle two seconds are four beats that can go round and round.
+      const push = wave(0, 0.9),
+        settle = wave(3.14, 0.82),
+        k = hold(t, 0.55, 3.45, 0.42),
+        side = Math.sin(t * 2 * Math.PI),
+        swing = Math.sin(t * Math.PI);
+      p.brace = push + settle;
+      p.stand = smooth(t, 0.4, 0.95) * (1 - smooth(t, 3.26, 3.86));
+      p.step = side * k;
+      p.lean = 21 * side * k;
+      p.tilt = -0.11 * side * k;
+      p.turn = 0.14 * swing * k;
+      p.squash = 0.04 * Math.cos(t * 4 * Math.PI) * k - 0.06 * push - 0.05 * settle;
+      p.lift = 6 * Math.cos(t * 4 * Math.PI) * k - 20 * push - 16 * settle;
+      p.armL = (0.72 + 0.75 * side + 0.35 * swing) * k;
+      p.armR = (0.72 - 0.75 * side - 0.35 * swing) * k;
+      p.curl = 0.3 * k;
+      p.smile = 0.45 * k;
+      p.jaw = 0.3 * k * (0.6 + 0.4 * side);
+      p.joy = p.lids = hold(t, 0.6, 3.4, 0.3);
+      p.earL = 0.5 * side * k;
+      p.earR = -0.5 * side * k;
+      break;
+    }
+    case "peekaboo": {
+      const hide = hold(t, 0.05, 2.02, 0.5, 0.2),
+        boo = hold(t, 1.92, 3.45, 0.12, 0.7);
+      p.rub = hide;
+      p.cover = hold(t, 0.05, 2.3, 0.5, 0.2);
+      p.lids = Math.max(hold(t, 0.25, 1.95, 0.25, 0.1), hold(t, 2.45, 3.4, 0.15));
+      p.joy = hold(t, 2.45, 3.4, 0.15);
+      p.nod = 0.13 * hide - 0.09 * boo;
+      p.lift = -10 * hide + 21 * boo;
+      p.squash = -0.025 * hide + 0.045 * boo;
+      p.tilt = 0.06 * Math.sin(t * 5) * hold(t, 0.6, 1.9, 0.2);
+      p.armL = p.armR = 1.25 * boo;
+      p.curl = 0.3 * boo;
+      p.jaw = 0.72 * boo;
+      p.smile = 0.3 * hide + 0.5 * boo;
+      p.brow = 1 * boo;
+      p.earL = p.earR = 0.7 * boo - 0.3 * hide;
+      p.hat = 0.5 * wave(1.95, 0.3);
+      look(0, 0, boo);
+      break;
+    }
+    case "roar": {
+      // Head back and let go. The show times its fire to start 0.36 s in.
+      const fill = hold(t, 0, 0.44, 0.3, 0.12),
+        blow = hold(t, 0.36, 1.85, 0.14, 0.4),
+        proud = hold(t, 2.1, 3.9, 0.4, 0.5);
+      p.jaw = blow;
+      p.wide = 0.05 * blow;
+      p.nod = 0.07 * fill - 0.3 * blow;
+      p.lift = 12 * fill + 17 * blow;
+      p.squash = 0.05 * fill + 0.03 * blow;
+      p.puff = 0.8 * fill;
+      p.armL = p.armR = 1.15 * blow;
+      p.curl = -0.4 * blow;
+      p.scrunch = 0.45 * blow;
+      p.worry = 0.2 * blow;
+      p.wind = 1.9 * blow;
+      p.earL = p.earR = -0.7 * blow;
+      p.smile = 0.6 * proud;
+      p.joy = p.lids = hold(t, 2.3, 3.4, 0.2);
+      p.hug = 0.9 * proud;
+      break;
+    }
+    case "startle": {
+      const jump = hold(t, 0.02, 0.95, 0.07, 0.5),
+        laugh = hold(t, 1.15, 3.2, 0.2, 0.5);
+      p.lift = 27 * jump;
+      p.squash = 0.06 * jump;
+      p.armL = 1 * jump + 0.35 * laugh;
+      p.armR = 1 * jump + (1.6 + 0.25 * Math.sin(t * 12)) * laugh;
+      p.ooh = 0.85 * jump;
+      p.brow = 1.3 * jump + 0.4 * laugh;
+      p.pupil = -0.7 * jump;
+      p.hat = 1.3 * wave(0, 0.35);
+      p.earL = p.earR = jump;
+      p.jaw = laugh * (0.35 + 0.12 * Math.sin(t * 24));
+      p.smile = 0.5 * laugh;
+      p.joy = p.lids = hold(t, 1.25, 2.3, 0.2);
+      p.tilt = 0.05 * Math.sin(t * 17) * jump;
+      break;
+    }
+    case "cheer": {
+      const k = hold(t, 0.05, 3.7, 0.3, 0.6),
+        beat = Math.sin(t * 15);
+      p.armL = (1.75 + 0.22 * beat) * k;
+      p.armR = (1.75 - 0.22 * beat) * k;
+      p.curl = 0.3 * k;
+      p.lift = (10 + 7 * Math.sin(t * 9)) * k;
+      p.squash = 0.03 * Math.sin(t * 9) * k;
+      p.jaw = (0.5 + 0.1 * beat) * k;
+      p.smile = 0.5 * k;
+      p.brow = 0.6 * k;
+      p.tilt = 0.08 * Math.sin(t * 4.5) * k;
+      p.joy = p.lids = Math.max(hold(t, 0.3, 1.6, 0.2), hold(t, 2.3, 3.4, 0.2));
+      p.toesL = p.toesR = 0.6 * k * beat;
+      look(0, -0.7, k * (1 - p.lids));
+      break;
+    }
+    case "float": {
+      const k = hold(t, 0, 4, 0.5),
+        slow = Math.sin(t * Math.PI);
+      p.armL = (0.85 + 0.35 * slow) * k;
+      p.armR = (0.85 - 0.35 * slow) * k;
+      p.curl = 0.2 * slow * k;
+      p.toesL = 0.7 * slow * k;
+      p.toesR = -0.7 * slow * k;
+      p.spread = 0.5 * k;
+      p.earL = p.earR = 0.45 * k;
+      p.hat = 0.45 * k;
+      p.brow = 0.8 * k;
+      p.pupil = 0.45 * k;
+      p.ooh = 0.16 * k;
+      p.smile = 0.3 * k;
+      p.tilt = 0.09 * slow * k;
+      look(0.9 * slow, -0.5, k);
+      break;
+    }
+    case "catch": {
+      // One snowflake, straight onto his tongue.
+      const f = Math.min(1, t / 1.95),
+        open = hold(t, 0.55, 2.05, 0.4, 0.12),
+        taste = hold(t, 2.05, 3.3, 0.15, 0.4);
+      p.jaw = 0.8 * open;
+      p.nod = -0.17 * open + 0.05 * taste;
+      p.lift = 13 * open - 5 * taste;
+      p.lean = 7 * Math.sin(t * 5) * open;
+      p.brow = 0.8 * open;
+      p.puff = 0.5 * taste;
+      p.joy = p.lids = taste;
+      p.scrunch = 0.4 * wave(2.05, 0.6);
+      p.squash = -0.02 * wave(2.1, 0.4);
+      p.tilt = 0.035 * Math.sin(t * 38) * hold(t, 2.4, 3.2, 0.2, 0.4);
+      p.hug = hold(t, 2.3, 3.7, 0.4, 0.5);
+      p.smile = 0.5 * taste;
+      p.earL = p.earR = 0.5 * open;
+      look(0.35 * Math.sin(t * 5), -1.1, open);
+      if (f < 1)
+        prop("flake", 0.1 * Math.sin(t * 4.2) * (1 - f), 0.95 * (1 - f), 0.12, Math.min(1, t * 3), t * 1.4, "mouth");
+      break;
+    }
+    case "hug": {
+      const k = hold(t, 0.05, 3.9, 0.55, 0.6);
+      p.hug = k;
+      p.joy = p.lids = hold(t, 0.4, 3.5, 0.3);
+      p.smile = 0.55 * k;
+      p.tilt = 0.1 * Math.sin(t * 2.6) * k;
+      p.lean = 11 * Math.sin(t * 2.6) * k;
+      p.nod = 0.06 * k;
+      p.squash = 0.02 * Math.sin(t * 5.2) * k;
+      p.earL = p.earR = 0.3 * k;
+      p.toesL = p.toesR = 0.5 * Math.sin(t * 5.2) * k;
+      break;
+    }
+    case "snuff": {
+      // Blow out the candles on his horns, at 1.8 s.
+      const fill = hold(t, 0.85, 1.8, 0.7, 0.12),
+        huff = hold(t, 1.76, 2.3, 0.08, 0.28);
+      p.puff = 0.95 * fill;
+      p.ooh = 0.55 * huff;
+      p.lift = 13 * fill - 7 * huff;
+      p.nod = -0.12 * hold(t, 0.2, 2.2, 0.4);
+      p.brow = 0.8 * hold(t, 0.1, 1.8);
+      p.wind = 1.5 * huff;
+      p.earL = p.earR = 0.5 * huff;
+      p.smile = 0.6 * hold(t, 2.2, 4, 0.4);
+      p.joy = p.lids = hold(t, 2.6, 3.5, 0.2);
+      look(0.8 * Math.sin(t * 4), -1.15, hold(t, 0.1, 1.9));
+      break;
     }
   }
   return p;

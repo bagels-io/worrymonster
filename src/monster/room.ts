@@ -1,5 +1,7 @@
 import * as T from "three";
+import { season } from "./magic";
 import type { Sound } from "./main";
+import { outside } from "./seasons";
 
 // Coordinates use the artwork's 900-unit design width. The overlay shares
 // the room plane's transform, including the extension below the floor.
@@ -138,7 +140,14 @@ type Frame = {
   blocked: boolean;
   quiet: boolean;
 };
-export function roomEffects(app: HTMLElement, bg: T.Mesh, play: (name: Sound, rate?: number) => void) {
+export type Toy = "box" | "teddy";
+export function roomEffects(
+  app: HTMLElement,
+  bg: T.Mesh,
+  play: (name: Sound, rate?: number) => void,
+  // Where on the screen a toy was tapped, from the middle, y up.
+  toy: (name: Toy, x: number, y: number) => void,
+) {
   const canvas = document.createElement("canvas");
   canvas.width = 1440;
   canvas.height = 576;
@@ -200,6 +209,22 @@ export function roomEffects(app: HTMLElement, bg: T.Mesh, play: (name: Sound, ra
     lit = !lit;
     b.setAttribute("aria-pressed", String(lit));
   }).setAttribute("aria-pressed", "false");
+  for (const [name, label, x, y, w, h] of [
+    ["box", "Open the toy box", 84, 424, 140, 118],
+    ["teddy", "Squeeze the teddy", 280, 275, 40, 50],
+  ] as const)
+    control(label, x, y, w, h, (b) => {
+      const box = b.getBoundingClientRect(),
+        all = app.getBoundingClientRect();
+      toy(
+        name,
+        box.left + box.width / 2 - all.left - all.width / 2,
+        all.top + all.height / 2 - box.top - box.height * (name === "box" ? 0.35 : 0.5),
+      );
+    });
+  // The page can stay open for days, so look at the calendar now and then.
+  let now = season(new Date()),
+    checked = 0;
   let previous = 0,
     layout = "";
   return ({ W, H, cam, t, still, blocked, quiet, petSize }: Frame) => {
@@ -246,6 +271,10 @@ export function roomEffects(app: HTMLElement, bg: T.Mesh, play: (name: Sound, ra
     if (!refresh && clock - last < 0.05) return mood;
     refresh = false;
     last = clock;
+    if (clock > checked + 600) {
+      checked = clock;
+      now = season(new Date());
+    }
     if (clock > automatic) {
       shoot = clock;
       automatic = clock + 12 + Math.random() * 15;
@@ -257,6 +286,11 @@ export function roomEffects(app: HTMLElement, bg: T.Mesh, play: (name: Sound, ra
       c.save();
       c.clip(panes[i]);
       drift(c, windows[i], clock);
+      outside(c, now, i, clock, (x, y, r, strength, color) => {
+        c.globalCompositeOperation = "lighter";
+        glow(c, x, y, r, strength, color);
+        c.globalCompositeOperation = "source-over";
+      });
       c.globalCompositeOperation = "lighter";
       if (!i) c.translate(-257, -12);
       if (!still) {

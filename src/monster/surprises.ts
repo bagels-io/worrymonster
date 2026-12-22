@@ -13,7 +13,7 @@ export const tickles = ["squeak", "sway", "hiccups", "flap", "shy"] as const;
 export type Tickle = (typeof tickles)[number];
 export const meals = ["bank", "zigzag", "lob", "bounce", "swoop"] as const;
 export type Meal = (typeof meals)[number];
-export const bursts = ["fountain", "heart", "spiral", "halo"] as const;
+export const bursts = ["fountain", "heart", "spiral", "halo", "bubbles", "confetti", "fire"] as const;
 export type Burst = (typeof bursts)[number];
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 export const pulse = (t: number, d: number) => (t < 0 || t > d ? 0 : Math.sin((Math.PI * t) / d) ** 2);
@@ -29,6 +29,17 @@ export function fumble(age: number) {
     knock: smooth(age / 0.14) * wobble * (1 - smooth((age - 1.4) / 0.32)) - 0.14 * pulse(age - 1.62, 0.4),
     reach: smooth((age - 0.6) / 0.55) * (1 - smooth((age - 2.05) / 0.5)),
     shock: pulse(age, 1),
+  };
+}
+
+// A spicy worry comes back out as fire. inhale: he fills up, flame: how hard it blows, after: the
+// smoky moment that follows, all from the time the burp starts.
+export const burpTime = (burst: Burst) => (burst === "fire" ? 2.6 : 1.3);
+export function breath(age: number) {
+  return {
+    inhale: smooth(age / 0.32) * (1 - smooth((age - 0.36) / 0.12)),
+    flame: smooth((age - 0.36) / 0.16) * (1 - smooth((age - 1.35) / 0.32)),
+    after: smooth((age - 1.62) / 0.2),
   };
 }
 

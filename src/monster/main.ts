@@ -3,13 +3,18 @@
 import * as T from "three";
 import { danger } from "./danger";
 import { fitInput } from "./fit";
+import { makeFx } from "./fx";
 import type { Prop } from "./idle";
+import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
 import { makeMonster, type State } from "./monster";
 import { approach, babble, clamp, mouthTrack, smooth, type Track } from "./motion";
 import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
+import { makeShows, type Cue, type Point, type Stage } from "./shows";
 import { makeSparks } from "./sparks";
 import {
+  breath,
+  burpTime,
   bursts,
   chewPhase,
   flight,
@@ -22,6 +27,7 @@ import {
   type Meal,
   type Tickle,
 } from "./surprises";
+import { makeSynth } from "./synth";
 import { setupVoice } from "./voice";
 
 type Bonus = "visitor" | "hearts" | "notes" | null;
@@ -37,14 +43,19 @@ type Paper = {
 
 const pickTickle = shuffleBag(tickles),
   pickMeal = shuffleBag(meals),
-  pickBurst = shuffleBag(bursts);
+  pickBurst = shuffleBag(bursts),
+  pickShow = shuffleBag(showNames);
 const pickBonus = shuffleBag<Bonus>(["visitor", "hearts", "notes", null, null, null, null]);
 let tickle: Tickle = "squeak",
   meal: Meal = "bank",
   burst: Burst = "fountain",
   side = 1,
   bonus: Bonus = null,
-  bonusTime = -10;
+  bonusTime = -10,
+  // Plain worries since the last spicy one, and what is due after this one goes down.
+  mild = 1,
+  word: Show | null = null,
+  treat: Show | null = null;
 const pickReply = shuffleBag([...replies.keys()]);
 const $ = <E extends Element = HTMLElement>(s: string) => document.querySelector<E>(s)!,
   app = $("#app"),
@@ -96,7 +107,10 @@ const audioReady = Promise.allSettled(
     if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
   }),
 );
-let music: AudioBufferSourceNode | undefined;
+const synth = makeSynth(ctx, gain);
+let music: AudioBufferSourceNode | undefined,
+  lullaby: GainNode | undefined,
+  hushed = false;
 // Queue the loop immediately. Some browsers suspend the context until a gesture.
 function unlockAudio() {
   if (ctx.state !== "running") ctx.resume().catch(() => {});
@@ -118,9 +132,16 @@ function play(name: Sound, rate = 1) {
     music = s;
     s.loop = true;
     vol.gain.value = 0.17;
+    lullaby = vol;
   }
   s.connect(vol).connect(gain);
   s.start();
+}
+// The lullaby makes way for a show's own tune.
+function hush(on: boolean) {
+  if (on === hushed) return;
+  hushed = on;
+  lullaby?.gain.setTargetAtTime(on ? 0.012 : 0.17, ctx.currentTime, 0.35);
 }
 // Lip movement for each recorded reply, measured the first time it is used.
 const tracks: Partial<Record<Sound, Track>> = {};
@@ -136,6 +157,7 @@ function speak(name: Sound) {
 let listening = false;
 const cancelVoice = setupVoice(input, $<HTMLButtonElement>("#mic"), $<HTMLOutputElement>("#status"), ctx, (v) => {
   listening = v;
+  if (v) shows.stop();
   volume();
 });
 function volume() {
@@ -194,6 +216,10 @@ const {
   textures: monsterTextures,
 } = makeMonster(scene);
 const sparks = makeSparks(scene, font("fredoka"));
+const fx = makeFx(scene),
+  shows = makeShows(fx, synth, (rate) => play("giggle", rate));
+let cue: Cue = { lift: 0, roll: 0 },
+  stage: Stage | null = null;
 // Only the paper uses these; the monster carries his own night lighting.
 scene.add(new T.HemisphereLight(0xe4e6ff, 0x8a7bb4, 1.75));
 const lampLight = new T.DirectionalLight(0xffe3bd, 1.75);
@@ -206,7 +232,14 @@ const bg = plane(
   }),
   -500,
 );
-const updateRoom = roomEffects(app, bg, play);
+const updateRoom = roomEffects(app, bg, play, (toy, x, y) => {
+  if (reduced.matches) return play("sparkle");
+  if (toy === "teddy") shows.squeeze({ x, y }, size);
+  else shows.toybox({ x, y }, size, performance.now() / 1000);
+  // He enjoys that too.
+  if (state === "idle" && !listening && !shows.playing)
+    shows.act(toy === "teddy" ? "hug" : "cheer", performance.now() / 1000);
+});
 // A wide soft shadow that fades towards the edge of the rug, and tight dark
 // ones where fur meets floor.
 const soften = texture(128, 128, (c) => {
@@ -249,10 +282,16 @@ let pointer = [0, 0, -99];
 onpointermove = (e) => {
   pointer = [e.clientX / W - 0.5, e.clientY / H - 0.5, performance.now() / 1000];
 };
-let homeTimer: ReturnType<typeof setTimeout> | undefined;
+let homeTimer: ReturnType<typeof setTimeout> | undefined,
+  shownAt = 0;
 function show(next: State) {
   clearTimeout(homeTimer);
   state = next;
+  shownAt = performance.now() / 1000;
+  if (next === "safe") {
+    treat = null;
+    shows.stop();
+  }
   app.dataset.state = next;
   for (const [id, s] of Object.entries({
     wake: "sleep",
@@ -278,10 +317,65 @@ input.addEventListener("input", () => {
   typed = performance.now() / 1000;
   fitInput(input);
 });
+// Bubbles and balloons pop when touched, wherever they are. That touch does nothing else.
+let popped = -10,
+  tickled: number[] = [];
+const onScreen = (e: MouseEvent): Point => {
+  const r = app.getBoundingClientRect();
+  return { x: e.clientX - r.left - W / 2, y: H / 2 - (e.clientY - r.top) };
+};
+app.addEventListener(
+  "pointerdown",
+  (event) => {
+    if ((event.target as Element).closest("#note,#done,#safe,header")) return;
+    const at = onScreen(event),
+      hit = fx.pop(at.x, at.y);
+    if (!hit) return;
+    popped = performance.now() / 1000;
+    synth.pop();
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * 2 * Math.PI,
+        speed = hit.w * (2 + Math.random());
+      fx.add({
+        kind: "glow",
+        x: hit.x + Math.cos(a) * hit.w * 0.4,
+        y: hit.y + Math.sin(a) * hit.w * 0.4,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        rise: -160,
+        drag: 3,
+        w: hit.w * 0.16,
+        life: 0.5,
+        color: hit.color ?? [0.75, 0.9, 1],
+        light: 0.8,
+      });
+    }
+  },
+  true,
+);
+app.addEventListener(
+  "click",
+  (event) => {
+    if (performance.now() / 1000 - popped > 0.5) return;
+    popped = -10;
+    event.stopPropagation();
+  },
+  true,
+);
 pet.onclick = (event) => {
   if (state === "sleep") return wake();
   if (listening || danger(input.value)) return;
   const now = performance.now() / 1000;
+  if (event.detail && stage && !reduced.matches) {
+    const { x, y } = onScreen(event);
+    const near = (p: Point, k: number) => Math.hypot(p.x - x, p.y - y) < Math.max(20, size * k);
+    if (stage.horns.some((horn) => near(horn, 0.085))) return shows.candles(now);
+    if (near(stage.nose, 0.055) && !shows.playing) {
+      synth.boop();
+      jig = -10;
+      return shows.act("sneeze", now);
+    }
+  }
   if (now - Math.max(jig, hatTap, bagTap) < 0.42) return;
   const r = pet.getBoundingClientRect();
   side = event.detail ? (event.clientX < r.left + r.width / 2 ? -1 : 1) : Math.random() < 0.5 ? -1 : 1;
@@ -307,6 +401,14 @@ pet.onclick = (event) => {
     jig = -10;
     play("crumple");
     return;
+  }
+  // Too much tickling, too quickly, on a full tummy.
+  tickled = [...tickled.filter((at) => now - at < 6), now];
+  if (tickled.length >= 6 && !shows.playing && !reduced.matches) {
+    tickled = [];
+    jig = -10;
+    bonus = null;
+    return shows.act("hiccup", now);
   }
   jig = now;
   tickle = pickTickle();
@@ -384,7 +486,16 @@ $("#feed").onclick = () => {
   const ball = scrunchUp(rest);
   paper = { mesh, rest, ball, noteHeight: r.height };
   meal = pickMeal();
+  // Some worries are spicy. Never for someone whose worry is about fire.
+  const still = reduced.matches;
+  word = still ? null : magicWord(text, pickShow);
+  treat = word ?? (still || (n + 1) % 10 ? null : "yay");
   burst = pickBurst();
+  if (word === "dragon" || (mild >= 3 && !word)) burst = "fire";
+  while (burst === "fire" && word !== "dragon" && (still || word || aboutFire(text))) burst = pickBurst();
+  mild = burst === "fire" ? 0 : mild + 1;
+  shows.close(performance.now() / 1000);
+  shows.fresh();
   side = Math.random() < 0.5 ? -1 : 1;
   crumbs.forEach(scatter);
   confetti.forEach(scatter);
@@ -395,9 +506,10 @@ $("#feed").onclick = () => {
     [1.25, "gulp"],
     [1.4, "chew"],
     [3.7, "burp"],
-    [4.35, "sparkle"],
+    [burst === "fire" ? 5.5 : 4.35, "sparkle"],
   ];
 };
+const spicyReply = replies.findIndex((line) => line.includes("Spicy"));
 function finish() {
   n++;
   try {
@@ -415,7 +527,7 @@ function finish() {
       ],
       { duration: 530, easing: "ease-out" },
     );
-  const last = pickReply();
+  const last = word ? showReply[word] : burst === "fire" ? spicyReply : pickReply();
   $("p").textContent = replies[last];
 
   show("happy");
@@ -533,7 +645,7 @@ function decorate({ t, u, still, phase, guest, props, mouth }: Air) {
       );
     });
   const b = u - 3.7;
-  if (!still && state === "eat" && b > 0) {
+  if (!still && state === "eat" && b > 0 && burst !== "fire") {
     // The burp itself: a ring, a warm breath, then whatever the worry became.
     const ring = b / 0.5;
     if (ring < 1) put("ring", mx, my, 0.18 + 0.95 * (1 - (1 - ring) ** 2), 0.75 * (1 - ring) ** 1.4);
@@ -551,7 +663,9 @@ function decorate({ t, u, still, phase, guest, props, mouth }: Air) {
           a + f,
         );
     }
-    confetti.forEach(({ x, y }, i) => {
+    // The last two come out as real bubbles and paper instead (see drawFrame).
+    const loose = burst === "bubbles" || burst === "confetti" ? [] : confetti;
+    loose.forEach(({ x, y }, i) => {
       const f = (b - 0.12 * x) / 1.12;
       if (f <= 0 || f >= 1) return;
       const angle = (i * 2 * Math.PI) / confetti.length,
@@ -617,12 +731,13 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
   mesh.geometry.attributes.color.needsUpdate = true;
   mesh.geometry.computeVertexNormals();
   const bite = smooth((f - 0.83) / 0.17),
+    burnt = burst === "fire" && !still ? smooth((u - 0.55) / 0.7) : 0,
     arc = Math.sin(Math.PI * f);
   const launch = origin + lift * 46 - 18 * k;
   const z = still ? 3 : 25 + arc * 44;
   const projection = 1 - z / cam.position.z;
   // Falls into shadow and shrinks away as it passes the teeth.
-  mesh.material.color.setScalar(1 - 0.72 * bite);
+  mesh.material.color.setRGB(1 - 0.6 * burnt, 1 - 0.76 * burnt, 1 - 0.84 * burnt).multiplyScalar(1 - 0.72 * bite);
   mesh.scale.setScalar((1 - 0.86 * bite) * projection);
   mesh.material.opacity = 1 - smooth((f - 0.95) / 0.05);
   mesh.position.set(
@@ -656,6 +771,9 @@ function watchSpeed(dt: number) {
   }
 }
 
+// Props that shows.frame draws, as they glow or are see-through. The rest are on the sparks' sheet.
+const inFx = new Set(["flame", "fireball", "smoke", "bubble", "firefly", "flake", "star"]);
+let burped = false;
 function drawFrame(ms: number) {
   const still = reduced.matches,
     t = ms / 1000,
@@ -671,13 +789,17 @@ function drawFrame(ms: number) {
     play(
       name,
       name === "burp"
-        ? { fountain: 1, heart: 1.14, spiral: 0.89, halo: 1.06 }[burst]
+        ? { fountain: 1, heart: 1.14, spiral: 0.89, halo: 1.06, bubbles: 1.22, confetti: 1.1, fire: 0.72 }[burst]
         : name === "gulp"
           ? 0.94 + 0.17 * Math.random()
           : 1,
     );
   }
-  if (u >= 5) finish();
+  if (treat && u >= (burst === "fire" ? 5.6 : 3.75)) {
+    shows.start(treat, t);
+    treat = null;
+  }
+  if (u >= 3.7 + burpTime(burst)) finish();
   if (still || listening || state === "safe" || t - typed < 0.25) bonus = null;
   const guest = bonus === "visitor" ? visitor(t - bonusTime) : null;
   const phase = chewPhase(meal, u);
@@ -725,13 +847,15 @@ function drawFrame(ms: number) {
     listening,
     track,
     spoken: t - spokenFrom,
+    act: cue.act ?? null,
   });
   light(mood);
   const { standing, hop, sway, squash, mouth } = stance;
   monster.scale.setScalar(size / 100);
-  monster.position.y = base;
+  monster.position.y = base + cue.lift * size;
+  monster.rotation.z = cue.roll;
   // Shadows spread as he sinks into the rug and let go when he hops.
-  const air = 1 / (1 + hop * 9);
+  const air = 1 / (1 + (hop + cue.lift) * 9);
   shadow.position.set(sway * size * 0.25, base + size * 0.035, -1);
   shadow.scale.set(size * (1.32 - 0.24 * standing - squash) * (0.8 + 0.2 * air), size * 0.29, 1);
   shadow.material.opacity = 0.86 * (0.45 + 0.55 * air);
@@ -756,14 +880,50 @@ function drawFrame(ms: number) {
   const roomHeight = (H / 2 - base + 14) / 0.86;
   bg.scale.set(Math.max(W + 32, (roomHeight * 16) / 9) * depth, roomHeight * 2 * depth, 1);
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
-  const shake = still || u < 3.7 ? 0 : 6 * Math.exp(-(u - 3.7) * 6);
+  const roaring = burst === "fire" ? 2.4 * breath(u - 3.7).flame : 0;
+  const shake = still || u < 3.7 ? 0 : 6 * Math.exp(-(u - 3.7) * 6) + roaring;
   cam.position.x = shake * Math.sin(t * 71);
   cam.position.y = shake * Math.cos(t * 83);
   if (paper) {
     if (u >= 1.4) tossPaper(paper);
     else foldPaper(paper, { u, f: thrown, still, trackX, trackY, mouth });
   }
-  decorate({ t, u, still, phase, guest, props, mouth });
+  // Where things come out of him, now that he has moved.
+  const spot = ([x, y]: [number, number]): Point => ({
+    x: (x * Math.cos(cue.roll) - y * Math.sin(cue.roll)) * size,
+    y: base + (cue.lift + x * Math.sin(cue.roll) + y * Math.cos(cue.roll)) * size,
+  });
+  stage = {
+    t,
+    dt,
+    W,
+    H,
+    size,
+    base,
+    mouth: spot(mouth),
+    nose: spot(stance.nose),
+    horns: [spot(stance.horns[0]), spot(stance.horns[1])],
+    ears: [spot(stance.ears[0]), spot(stance.ears[1])],
+    free: !listening && ((state === "idle" && t - typed > 1.6) || (state === "happy" && t - shownAt > 1.05)),
+  };
+  if (still) cue = { lift: 0, roll: 0 };
+  else {
+    cue = shows.frame(stage, props);
+    if (state === "eat") {
+      if (burst === "fire") {
+        const note = paper ? { x: paper.mesh.position.x, y: paper.mesh.position.y } : null;
+        shows.spicy(stage, u, note, Math.min(72, size * 0.23), side);
+      } else if (u >= 3.72 && !burped) {
+        burped = true;
+        if (burst === "bubbles") shows.froth(stage.mouth, size);
+        if (burst === "confetti")
+          for (const d of [-1, 1]) shows.confetti(stage.mouth.x, stage.mouth.y, d, size * 0.72, 30);
+      }
+    } else burped = false;
+  }
+  hush(shows.playing === "disco" || shows.playing === "party");
+  fx.frame(t, dt, W, H, cam.position.x, cam.position.y);
+  decorate({ t, u, still, phase, guest, props: props.filter((p) => !p.at && !inFx.has(p.symbol)), mouth });
   mood = updateRoom({
     petSize: size,
     W,
@@ -831,6 +991,7 @@ async function startApp() {
   const sample = new T.Mesh(new T.PlaneGeometry(1, 1), paperMaterial);
   sample.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(12).fill(1), 3));
   scene.add(sample);
+  fx.warm(renderer);
   renderer.compile(scene, cam);
   scene.remove(sample);
   sample.geometry.dispose();
@@ -874,4 +1035,13 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") describe(false);
+});
+// An old secret, for anyone at a keyboard.
+const secret = secretKeys();
+document.addEventListener("keydown", (e) => {
+  if (!secret(e.key) || state !== "idle" || reduced.matches || listening) return;
+  e.preventDefault();
+  if (e.target === input) input.value = input.value.replace(/b$/i, "");
+  typed = -10;
+  shows.start("disco", performance.now() / 1000);
 });

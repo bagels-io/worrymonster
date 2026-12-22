@@ -62,6 +62,22 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
 });
 
+test("a magic word sets off a show, and things in his room can be tapped", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#badge")).not.toHaveAttribute("data-waiting");
+  await page.click("#wake");
+  const before = await eaten(page);
+  await page.fill("textarea", "Dragon!");
+  await page.click("#feed");
+  await expect(page.locator("#done p")).toContainText("Spicy");
+  await expect.poll(() => eaten(page)).toBe(before + 1);
+  await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
+  // Out of sight on a phone, whose screen only shows the middle of the room.
+  for (const name of ["Open the toy box", "Squeeze the teddy"])
+    if (await page.getByRole("button", { name }).isVisible()) await page.getByRole("button", { name }).click();
+  await noSidewaysScroll(page);
+});
+
 test("still starts with reduced motion and missing files", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.route("**/floor.webp", (route) => route.abort());

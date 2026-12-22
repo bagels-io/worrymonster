@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { test } from "vitest";
-import { gesture, gestures, type Gesture } from "@/monster/idle";
+import { acts, gesture, gestures, type Gesture } from "@/monster/idle";
 import { babble, blinker, hold, mouthTrack, speech, spring } from "@/monster/motion";
 import map from "@/monster/rig.json";
 
@@ -53,10 +53,10 @@ test("his mouth opens on loud speech, closes on silence and after the end", () =
   assert(Math.max(...made.jaw) > 0.4 && made.jaw.every((v) => v >= 0 && v <= 1));
   assert.equal(speech(null, 1).jaw, 0);
 });
-test("idle routines start from rest and stay smooth", () => {
+test("idle routines and his parts in the shows start from rest and stay smooth", () => {
   // The achoo, and the jolt when he catches himself nodding off.
   const sudden: Partial<Record<Gesture, number>> = { sneeze: 1.21, doze: 2.21 };
-  for (const name of [...gestures, "tip", "stretch", "curious", "wave"] as const) {
+  for (const name of [...gestures, ...acts, "tip", "stretch", "curious", "wave"] as const) {
     // Where he looks only counts while he is watching something.
     const frame = (t: number) => {
       const g = gesture(name, t);

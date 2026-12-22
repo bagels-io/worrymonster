@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { elbowAt, foldTo, FOREARM, REST, reachFor, wrist } from "@/monster/arm";
-import { chooseIdle, gesture, gestures, sleepYawnClock } from "@/monster/idle";
+import { acts, chooseIdle, gesture, gestures, sleepYawnClock } from "@/monster/idle";
 import { bursts, chewPhase, flight, fumble, fumbleTime, meals, shuffleBag, tickles } from "@/monster/surprises";
 
 test("no adjacent repeats and all variants per round", () => {
@@ -54,6 +54,16 @@ test("all idle routines play and settle back to neutral", () => {
       ),
     );
     assert.deepEqual(gesture(name, 4.01), rest);
+  }
+});
+
+test("his parts in the shows are kept for the shows, and settle too", () => {
+  const pick = chooseIdle();
+  const seen = new Set<string>(Array.from({ length: gestures.length + 4 }, pick));
+  for (const name of acts) {
+    assert(!seen.has(name));
+    assert.notDeepEqual(gesture(name, 1), gesture(null, 1));
+    assert.deepEqual(gesture(name, 4.01), gesture(null, 0));
   }
 });
 

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { gesture, chooseIdle, sleepYawnClock, type Gesture, type Prop } from "./idle";
-import { fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
+import { breath as blowing, fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
 import { elbowAt, foldTo, FOREARM, reachFor, REST, SHOULDER, wrist } from "./arm";
 import { makeRig } from "./rig";
 import { approach, blinker, clamp, drift, hold, mix, smooth, speech, spring, type Track } from "./motion";
@@ -32,6 +32,8 @@ export type Moment = {
   listening: boolean;
   track: Track | null;
   spoken: number;
+  /** His part in a show, which goes before anything he would do by himself. */
+  act: { name: Gesture; t: number } | null;
 };
 const relish: Record<Meal, number> = { lob: 1.25, bank: 0.75, zigzag: 1.6, swoop: 0.95, bounce: 1.3 };
 
@@ -122,7 +124,22 @@ export function makeMonster(scene: T.Scene) {
   };
 
   // What the scene needs to know about where he ended up, in body lengths.
-  const stance = { standing: 0, hop: 0, sway: 0, squash: 0, mouth: [0, 0.54] as [number, number] };
+  const stance = {
+    standing: 0,
+    hop: 0,
+    sway: 0,
+    squash: 0,
+    mouth: [0, 0.54] as [number, number],
+    nose: [0, 0.63] as [number, number],
+    horns: [
+      [-0.25, 0.94],
+      [0.29, 0.92],
+    ] as [number, number][],
+    ears: [
+      [-0.36, 0.68],
+      [0.37, 0.68],
+    ] as [number, number][],
+  };
 
   function animate(now: Moment): Prop[] {
     const { time, u, X, Y, still, jig, phase, guest, trackX, trackY, tickle, side } = now;
@@ -155,7 +172,8 @@ export function makeMonster(scene: T.Scene) {
       bagFix = fumble(loose ? time - bagTap : -1);
     const shock = Math.max(hatFix.shock, bagFix.shock),
       fixing = Math.max(shock, hatFix.reach, bagFix.reach);
-    const quiet = reacting && since > 2.2 && age > 1.9 && !guest && !fixing && time - typed > 1.6;
+    const act = !still && (idle || happy) && !listening && !typing && !fixing && age > 1.6 ? now.act : null;
+    const quiet = reacting && !now.act && since > 2.2 && age > 1.9 && !guest && !fixing && time - typed > 1.6;
     if (!quiet || !next) {
       next = t + 3.2 + random() * 3.6;
       action = null;
@@ -166,7 +184,7 @@ export function makeMonster(scene: T.Scene) {
     }
     const elapsed = t - began;
     const yawnAge = sleepYawn(sleep && !still, t);
-    const g = yawnAge === null ? gesture(action, elapsed) : gesture("yawn", yawnAge);
+    const g = yawnAge !== null ? gesture("yawn", yawnAge) : act ? gesture(act.name, act.t) : gesture(action, elapsed);
 
     // ------------------------------------------------------------ resting body
     const calm = still ? 0 : 1;
@@ -186,8 +204,8 @@ export function makeMonster(scene: T.Scene) {
       curlR = g.curl - 0.1,
       reachL = 0,
       reachR = g.lips,
-      hugL = 0,
-      hugR = 0,
+      hugL = g.hug,
+      hugR = g.hug,
       earL = g.earL,
       earR = g.earR,
       hatHop = g.hat * 20,
@@ -494,6 +512,25 @@ export function makeMonster(scene: T.Scene) {
         browL += 0.35 * Math.max(0, -shift);
         browR += 0.35 * Math.max(0, shift);
         wind += 0.5 * press;
+        if (burst === "fire") {
+          // It gets hotter with every chew: wide eyes, then a paw fanning his mouth.
+          const heat = smooth(u, 1.75, 2.7),
+            fan = smooth(u, 2, 2.4);
+          lids *= 1 - heat;
+          joy = 0;
+          scrunch = Math.max(scrunch, 0.35 * heat);
+          worry = heat;
+          browL += 1.1 * heat;
+          browR += 1.1 * heat;
+          pupil -= 0.9 * heat;
+          armR += fan * (0.95 + 0.4 * Math.sin(u * 27));
+          curlR += 0.75 * fan;
+          armL += 0.5 * fan;
+          earL += 0.5 * heat;
+          earR += 0.5 * heat;
+          sway += 6 * Math.sin(u * 24) * heat;
+          tremble = 0.45 * heat;
+        }
         once("gulp", true, () => {
           s.lift.kick(-190);
           s.pitch.kick(2.4);
@@ -530,6 +567,46 @@ export function makeMonster(scene: T.Scene) {
         once("swallow", true, () => {
           s.belly.kick(12);
           s.jiggleY.kick(-90);
+        });
+      } else if (burst === "fire") {
+        // Dragon breath: fill up, turn his head and let it go, then a small smoky "oops".
+        const b = u - 3.7,
+          { inhale, flame, after } = blowing(b);
+        const roar = flame * (1 + 0.04 * Math.sin(b * 70));
+        jaw = 1.05 * roar;
+        wide = 0.92;
+        drop = 0.6 * flame;
+        ooh = 0.32 * after;
+        puffL = puffR = 0.95 * inhale;
+        yaw += side * 0.44 * flame;
+        roll -= side * 0.1 * flame;
+        pitch += 0.05 * inhale - 0.2 * flame + 0.05 * after;
+        lift += 15 * inhale + 13 * flame - 5 * after;
+        sway -= side * 17 * flame;
+        squash += 0.05 * inhale + 0.02 * flame;
+        browL += 1.2 * inhale + 0.4 * flame + 1.2 * after;
+        browR += 1.2 * inhale + 0.4 * flame + 1.2 * after;
+        scrunch = 0.5 * flame;
+        pupil = 0.1;
+        attend(side, -0.2, flame);
+        attend(-side * 0.2, 0.1, after);
+        lids = after * hold(b, 1.95, 2.5, 0.1);
+        armL += 0.4 + 0.75 * flame;
+        armR += 0.4 + 0.75 * flame;
+        curlL -= 0.5 * flame;
+        curlR -= 0.5 * flame;
+        reachR = hold(b, 2.02, 3, 0.25);
+        wind += 3 * flame;
+        earL -= 0.8 * flame;
+        earR -= 0.8 * flame;
+        smile = 0.5 + 0.3 * after;
+        follow = 0;
+        tremble = 0.7 * inhale + 0.45 * flame;
+        once("fire", b > 0.36, () => {
+          s.hatHop.kick(360);
+          s.squash.kick(-1.4);
+          s.belly.kick(-12);
+          s.sway.kick(-side * 120);
         });
       } else {
         const b = u - 3.7;
@@ -593,12 +670,12 @@ export function makeMonster(scene: T.Scene) {
       emphasis = approach(emphasis, level, level > emphasis ? 9 : 2.4, Math.min(dt, 0.1));
       loud = approach(loud, level, 24, Math.min(dt, 0.1));
       const live = track && now.spoken > 0 && now.spoken < track.duration;
-      attend(0, 0.05, 0.85);
+      if (!act) attend(0, 0.05, 0.85);
       pupil = 0.8;
       smile = 0.85;
       browL += 0.3 + 0.55 * emphasis;
       browR += 0.3 + 0.75 * emphasis * (0.6 + 0.4 * Math.sin(t * 1.7));
-      jaw = Math.max(0.62 * level, 0.5 * cheer * (0.6 + 0.4 * Math.sin(since * 24)));
+      jaw = Math.max(act ? g.jaw : 0, 0.62 * level, 0.5 * cheer * (0.6 + 0.4 * Math.sin(since * 24)));
       wide = mix(0.62, 0.86, said.hiss) + 0.1 * Math.sin(t * 5.3) + 0.2 * cheer;
       if (still) jaw = 0.32;
       drop = 0.35 * level;
@@ -616,12 +693,12 @@ export function makeMonster(scene: T.Scene) {
       sway += 9 * Math.sin(t * 1.25 + 0.6);
       squash += 0.012 * emphasis;
       // Open, reassuring hands that alternate with the phrases.
-      const talk = still ? 0 : (1 - cheer) * smooth(since, 0.7, 1.2),
+      const talk = still || act ? 0 : (1 - cheer) * smooth(since, 0.7, 1.2),
         turnTake = 0.5 + 0.5 * Math.sin(t * 1.9);
       armL += talk * (0.42 + 0.85 * emphasis * turnTake) + 1.62 * cheer;
       armR += talk * (0.42 + 0.85 * emphasis * (1 - turnTake)) + 1.62 * cheer;
       // That was delicious: a paw on a full tummy before he waves his hands.
-      hugR = still ? 0 : hold(since, 0.85, 3.3, 0.4, 0.5);
+      if (!act) hugR = still ? 0 : hold(since, 0.85, 3.3, 0.4, 0.5);
       if (cheer) {
         const shake = Math.sin(since * 22);
         armL += 0.22 * shake * cheer;
@@ -772,7 +849,16 @@ export function makeMonster(scene: T.Scene) {
       const folds: [number, number, [number, number]][] = [
         [across, -0.12, [lips[0] + d * 34, lips[1] + 14]],
         [hug, -0.16, rig.carried(512 + d * (92 + 7 * pat), 716 - 5 * pat)],
-        [rub, 0.72, rig.onHead(514 + d * (98 + 7 * Math.cos(circle)), 456 + 6 * Math.sin(circle), 130)],
+        [
+          rub,
+          0.72 + 0.6 * g.cover,
+          // Rubbing his eyes, or right over them for peekaboo.
+          rig.onHead(
+            514 + d * (98 - 46 * g.cover + 7 * (1 - g.cover) * Math.cos(circle)),
+            456 - 60 * g.cover + 6 * (1 - g.cover) * Math.sin(circle),
+            130,
+          ),
+        ],
         [tipping, 1.95, brim],
       ];
       const total = across + hug + rub + tipping,
@@ -869,7 +955,7 @@ export function makeMonster(scene: T.Scene) {
       const d = i * 2 - 1,
         hip = rise + 38 + squeeze * 40,
         scale = hip / 148;
-      const step = d * Math.sin((elapsed - 1.2) * 7) * hold(elapsed, 1.25, 2.75, 0.3) * stand;
+      const step = d * g.step * stand;
       leg.fade.value = smooth(stand, 0.06, 0.32);
       leg.move.value.set(
         d * 84 - (SHOULDER[i][0] - 512) + s.sway.x * 0.3,
@@ -891,6 +977,13 @@ export function makeMonster(scene: T.Scene) {
     stance.hop = hop / 670;
     stance.sway = s.sway.x / 670;
     stance.squash = squeeze;
+    const place = (x: number, y: number, z: number): [number, number] => {
+      const [a, b] = rig.onHead(x, y, z);
+      return [a / 670, b / 670];
+    };
+    stance.nose = place(512, 470, 150);
+    stance.horns = [place(341, 274, 20), place(712, 290, 20)];
+    stance.ears = [place(262, 440, 10), place(766, 440, 10)];
     stance.mouth = [(2 + head.move.value.x + mx) / 670, (313 + head.move.value.y + my) / 670];
     return g.props;
   }
