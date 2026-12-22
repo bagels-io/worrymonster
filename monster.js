@@ -150,6 +150,19 @@ export function makeMonster(scene) {
     4,
   );
   expressionGeometry(head);
+  // The neck enters the chest below the jaw. Lower cervical movement
+  // carries the skull on an arc, with finer nods at the upper joint.
+  const neck = new T.Group(),
+    skullBase = new T.Group();
+  rig.add(neck);
+  neck.position.set(2, 309, 42);
+  neck.add(skullBase);
+  skullBase.position.set(0, 47, 30);
+  skullBase.add(head);
+  head.position.set(0, 75, 17);
+  const aim = new T.Vector3(),
+    shoulders = new T.Vector3();
+
   const body = sculpt(
     rig,
     [260, 520, 766, 902],
@@ -380,7 +393,7 @@ export function makeMonster(scene) {
               : -y * 7,
     );
     follow(
-      head.rotation,
+      aim,
       "z",
       (sleep ? -0.165 : happy ? 0.075 : 0) +
         moment.tilt +
@@ -395,7 +408,7 @@ export function makeMonster(scene) {
         (focus && !still ? 0.075 : 0),
     );
     follow(
-      head.rotation,
+      aim,
       "y",
       still || sleep
         ? 0
@@ -405,7 +418,7 @@ export function makeMonster(scene) {
             (fly ? fly.x * 0.28 * watch : 0),
     );
     follow(
-      head.rotation,
+      aim,
       "x",
       sleep
         ? 0.05
@@ -424,9 +437,9 @@ export function makeMonster(scene) {
                   laugh * 0.1),
     );
     follow(
-      head.position,
+      neck.position,
       "y",
-      431 +
+      309 +
         rise +
         moment.lift +
         hiccups * 21 -
@@ -438,6 +451,19 @@ export function makeMonster(scene) {
         hiccup * 13 -
         gulp * 8,
     );
+    const lag = still ? 1 : 1 - Math.exp(-6 * delta);
+    shoulders.lerp(aim, lag);
+    neck.rotation.set(aim.x * 0.59, aim.y * 0.58, aim.z * 0.72, "YXZ");
+    skullBase.rotation.set(aim.x * 0.41, aim.y * 0.42, aim.z * 0.28, "YXZ");
+    const compression = neck.position.y - 309 - rise;
+    neck.position.x = 2 - shoulders.z * 49 + shoulders.y * 24;
+    neck.position.z = 42 + shoulders.x * 43;
+    skullBase.position.y = 47;
+    uniforms.shoulder.value = [
+      neck.position.x - 2,
+      compression * 0.48,
+      shoulders.z * 0.27,
+    ];
     follow(
       head.morphTargetInfluences,
       0,
@@ -493,8 +519,14 @@ export function makeMonster(scene) {
       arm.userData.velocity = still
         ? 0
         : (impulse - frequency * (error + impulse * dt)) * decay;
+      arm.position.x = d * 177 + uniforms.shoulder.value[0];
       arm.position.y =
-        303 + rise + rub * (15 + 9 * Math.sin(elapsed * 14 + i)) + adjust * 13;
+        uniforms.shoulder.value[1] +
+        d * 177 * uniforms.shoulder.value[2] +
+        303 +
+        rise +
+        rub * (15 + 9 * Math.sin(elapsed * 14 + i)) +
+        adjust * 13;
       arm.position.z = 40 + rub * 100 + adjust * 67;
       arm.scale.set(1 + rub * 0.26, 1 + rub * 0.23, 1);
       arm.userData.blend.value = T.MathUtils.smoothstep(

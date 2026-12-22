@@ -2,6 +2,7 @@
 // Move the coat independently of the eyes, leather, paws and brim.
 export function coatMotion() {
   const uniforms = {
+    shoulder: { value: [0, 0, 0] },
     clockFur: { value: 0 },
     wind: { value: 0 },
     twitch: { value: 0 },
@@ -19,7 +20,7 @@ export function coatMotion() {
       shader.vertexShader =
         `
  uniform float clockFur,wind,twitch,tip,belly,toes,standing,swing;
- uniform vec2 glance;
+ uniform vec2 glance;uniform vec3 shoulder;
  float patchWeight(vec2 p,vec2 c,vec2 r){
    vec2 d=(p-c)/r;
    return 1.-smoothstep(.38,1.,dot(d,d));
@@ -49,6 +50,8 @@ export function coatMotion() {
  `
      : region === "torso"
        ? `
+ float chest=1.-smoothstep(580.,770.,p.y);
+ transformed.xy+=vec2(shoulder.x,shoulder.y+shoulder.z*(p.x-512.))*chest;
  float bag=patchWeight(p,vec2(345.,710.),vec2(94.,83.));
  float strap=1.-smoothstep(8.,26.,abs(p.y-646.+.43*(p.x-512.)));
  fur=(1.-bag)*(1.-strap)*(1.-smoothstep(770.,819.,p.y));
