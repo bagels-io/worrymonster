@@ -70,10 +70,10 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
     });
   });
   await page.click("#feed");
-  await expect(page.locator("#again")).toBeVisible();
+  await expect(page.locator("#done")).toBeVisible();
   await expect.poll(() => eaten(page)).toBe(before + 1);
   // Afterwards he goes home by himself, still awake.
-  await expect(page.locator("#again")).toBeHidden();
+  await expect(page.locator("#done")).toBeHidden();
   await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
   await expect(page.locator("#pet")).not.toHaveAttribute("data-moved");
 });

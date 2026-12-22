@@ -210,9 +210,10 @@
         padding: 13px 18px;
       }
     }
-    /* Low enough for the reply to fit under his feet, as he doesn't move to make room for it. */
+    /* Low enough for the reply to fit under his feet, as he doesn't move to make room for it,
+       but not so low that it seems to come from the floor. */
     &[data-state="happy"] main {
-      bottom: max(2%, env(safe-area-inset-bottom));
+      bottom: calc(max(2%, env(safe-area-inset-bottom)) + 54px);
     }
     &[data-state="idle"] main {
       width: 94%;

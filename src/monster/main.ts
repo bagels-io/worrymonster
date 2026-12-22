@@ -418,7 +418,7 @@ pet.onclick = (event) => {
   if (tickle === "shy" && !bonus) bonus = "hearts";
   if (tickle === "flap" && !bonus) bonus = "notes";
 };
-$("#again").onclick = $("#back").onclick = () => {
+$("#back").onclick = () => {
   show("idle");
   input.focus();
 };
