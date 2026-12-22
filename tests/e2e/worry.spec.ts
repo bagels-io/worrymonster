@@ -17,7 +17,7 @@ test("health check answers", async ({ request }) => {
 
 test("the splash stays until his art and voice are ready", async ({ page }) => {
   const held: { release: () => void; seen: Promise<void> }[] = [];
-  for (const asset of ["gestures.jpg", "reply-20.mp3"]) {
+  for (const asset of ["gestures.webp", "reply-20.mp3"]) {
     const gate = Promise.withResolvers<void>();
     const seen = Promise.withResolvers<void>();
     held.push({ release: gate.resolve, seen: seen.promise });
@@ -63,7 +63,7 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
 
 test("still starts with reduced motion and missing files", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.route("**/chew.png", (route) => route.abort());
+  await page.route("**/chew.webp", (route) => route.abort());
   await page.route("**/gulp.mp3", (route) => route.abort());
   await page.goto("/");
   await expect(page.locator("#wake")).toBeVisible();

@@ -1,11 +1,12 @@
 // The whole scene: importing this module starts it (see src/components/start-monster.tsx).
 // It takes over the markup in src/app/page.tsx, so it only ever runs in the browser.
 import * as T from "three";
+import { danger } from "./danger";
+import { fitInput } from "./fit";
 import { drawProps } from "./idle";
 import { makeMonster } from "./monster";
 import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
-import { danger } from "./safety";
 import {
   bursts,
   chewPhase,
@@ -132,9 +133,19 @@ function volume() {
 $("#sound").onclick = () => {
   muted = !muted;
   volume();
+  $("#sound").setAttribute("aria-label", muted ? "Turn sound on" : "Mute sound");
   $("#waves").setAttribute("d", muted ? "M16 9l6 6m0 -6l-6 6" : "M15 8q4 4 0 8M18 5q7 7 0 14");
 };
-const renderer = new T.WebGLRenderer({ antialias: true }),
+function createRenderer() {
+  try {
+    return new T.WebGLRenderer({ antialias: true });
+  } catch (error) {
+    // Say so, rather than leaving the loading screen up for ever.
+    $("#loading span").textContent = "Worry Monster can't be drawn in this browser. Please try another one.";
+    throw error;
+  }
+}
+const renderer = createRenderer(),
   scene = new T.Scene(),
   cam = new T.PerspectiveCamera(45, 1, 1, 5000);
 app.prepend(renderer.domElement);
@@ -147,9 +158,10 @@ function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => vo
   t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-function plane(map: T.Texture | null, z: number, segments = 1) {
+const flat = new T.PlaneGeometry(1, 1);
+function plane(map: T.Texture | null, z: number) {
   const m = new T.Mesh(
-    new T.PlaneGeometry(1, 1, segments, segments),
+    flat,
     new T.MeshBasicMaterial({
       map,
       transparent: true,
@@ -158,10 +170,11 @@ function plane(map: T.Texture | null, z: number, segments = 1) {
     }),
   );
   m.position.z = z;
+  if (z > 0) m.renderOrder = 5; // after the monster's soft edges
   scene.add(m);
   return m;
 }
-const { root: monster, animate, ready: monsterReady } = makeMonster(scene);
+const { root: monster, animate, ready: monsterReady, textures: monsterTextures } = makeMonster(scene);
 const bg = plane(
   texture(1, 1, (c) => {
     c.fillStyle = "#26365c";
@@ -225,7 +238,10 @@ function wake() {
 $("#wake").onclick = wake;
 let hatTap = -10,
   typed = -10;
-input.addEventListener("input", () => (typed = performance.now() / 1000));
+input.addEventListener("input", () => {
+  typed = performance.now() / 1000;
+  fitInput(input);
+});
 pet.onclick = (event) => {
   if (state === "sleep") return wake();
   if (listening || danger(input.value)) return;
@@ -257,6 +273,15 @@ $("#again").onclick = $("#back").onclick = () => {
   show("idle");
   input.focus();
 };
+// One material for every note: a new one each time would be compiled again,
+// which stalls the animation just as he is fed.
+const paperMaterial = new T.MeshStandardMaterial({
+  map: texture(1, 1, () => {}),
+  roughness: 0.95,
+  flatShading: true,
+  vertexColors: true,
+  side: T.DoubleSide,
+});
 let events: [number, Sound][] = [],
   origin = 0;
 $("#feed").onclick = () => {
@@ -266,38 +291,27 @@ $("#feed").onclick = () => {
   const text = input.value.trim();
   if (!text) return input.focus();
   input.value = "";
+  fitInput(input);
   if (danger(text)) {
     show("safe");
     return;
   }
   const r = $("#note").getBoundingClientRect();
   origin = H / 2 - r.y - r.height / 2;
-  const sheet = plane(
-    texture(840, 300, (c) => {
-      c.fillStyle = "#fff9e9";
-      c.fillRect(0, 0, 840, 300);
-      c.fillStyle = "#e7dece";
-      for (let y = 58; y < 300; y += 46) c.fillRect(0, y, 840, 2);
-      c.font = "bold 34px " + font("nunito");
-      c.fillStyle = "#483452";
-      Array.from(text.replace(/\s/g, " "))
-        .join("")
-        .match(/.{1,28}/gu)!
-        .forEach((l, i) => c.fillText(l, 30, 50 + i * 46, 780));
-    }),
-    3,
-    32,
-  );
-  const stock = sheet.material;
-  const material = new T.MeshStandardMaterial({
-    map: stock.map,
-    roughness: 0.95,
-    flatShading: true,
-    vertexColors: true,
-    side: T.DoubleSide,
+  const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 32, 32), paperMaterial);
+  paperMaterial.map = texture(840, 300, (c) => {
+    c.fillStyle = "#fff9e9";
+    c.fillRect(0, 0, 840, 300);
+    c.fillStyle = "#e7dece";
+    for (let y = 58; y < 300; y += 46) c.fillRect(0, y, 840, 2);
+    c.font = "bold 34px " + font("nunito");
+    c.fillStyle = "#483452";
+    Array.from(text.replace(/\s/g, " "))
+      .join("")
+      .match(/\S{34}|.{1,34}(?=\s|$)/gu)!
+      .forEach((l, i) => c.fillText(l.trim(), 30, 50 + i * 46, 780));
   });
-  stock.dispose();
-  const mesh: Paper["mesh"] = Object.assign(sheet as T.Mesh<T.PlaneGeometry>, { material });
+  scene.add(mesh);
   mesh.frustumCulled = false;
   const a = mesh.geometry.attributes.position;
   mesh.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(a.count * 3).fill(1), 3));
@@ -361,13 +375,30 @@ function finish() {
 }
 const rand = Math.random,
   clamp = (x: number) => Math.min(1, Math.max(0, x));
+const symbols = new Map<string, T.Texture>();
+function symbol(text: string, color: string, font: string, x: number, y: number, align: CanvasTextAlign = "start") {
+  const key = text + color;
+  let map = symbols.get(key);
+  if (!map) {
+    map = texture(64, 64, (c) => {
+      c.fillStyle = color;
+      c.font = font;
+      c.textAlign = align;
+      c.fillText(text, x, y);
+    });
+    symbols.set(key, map);
+  }
+  return map;
+}
 const bits = Array.from({ length: 58 }, (_, i) => {
   const m = plane(
-    texture(64, 64, (c) => {
-      c.fillStyle = i < 40 ? "#fff6cd" : ["#ff9bba", "#ffe581", "#95e7eb"][i % 3];
-      c.font = "56px Arial";
-      c.fillText(i < 20 ? "•" : i < 40 ? "▪" : i % 2 ? "♥" : "★", 3, 50);
-    }),
+    symbol(
+      i < 20 ? "•" : i < 40 ? "▪" : i % 2 ? "♥" : "★",
+      i < 40 ? "#fff6cd" : ["#ff9bba", "#ffe581", "#95e7eb"][i % 3],
+      "56px Arial",
+      3,
+      50,
+    ),
     5,
   );
   return { m, x: rand(), y: rand() };
@@ -404,24 +435,19 @@ const butterfly = plane(
   10,
 );
 const extras = Array.from({ length: 8 }, (_, i) =>
-  plane(
-    texture(64, 64, (c) => {
-      c.font = "bold 48px Arial";
-      c.textAlign = "center";
-      c.fillStyle = i < 4 ? "#ff9bb2" : "#ffdf94";
-      c.fillText(i < 4 ? "♥" : "♪", 32, 48);
-    }),
-    10,
-  ),
+  plane(symbol(i < 4 ? "♥" : "♪", i < 4 ? "#ff9bb2" : "#ffdf94", "bold 48px Arial", 32, 48, "center"), 10),
 );
-let base = 0,
+let placed = "",
+  base = 0,
   size = 0;
 function drawFrame(ms: number) {
   const still = reduced.matches,
     t = ms / 1000,
     u = state === "eat" ? t - start : -1;
   while (events.length && events[0][0] <= u) {
-    const name = events.shift()![1];
+    const [due, name] = events.shift()!;
+    // Coming back to a hidden tab: don't play every missed sound at once.
+    if (u - due > 0.6) continue;
     play(
       name,
       name === "burp"
@@ -495,21 +521,22 @@ function drawFrame(ms: number) {
   const depthOffset = -0.37 * size;
   const spread = 1 - depthOffset / cam.position.z;
   shadow.position.z = depthOffset;
-  shadow.position.y = (base + size * 0.023) * spread;
-  shadow.scale.set(size * (1.04 - 0.2 * standing) * spread, size * 0.14 * spread, 1);
+  shadow.position.y = (base + size * 0.015) * spread;
+  shadow.scale.set(size * (1.22 - 0.2 * standing) * spread, size * 0.27 * spread, 1);
   contacts.forEach((m, i) => {
     m.position.set(
       (i ? 1 : -1) * size * spread * (0.206 - standing * 0.05) * (1 - s * 0.6),
       (base + size * 0.006) * spread,
       depthOffset + 1,
     );
-    m.scale.set(size * 0.34, size * 0.064, 1);
+    m.scale.set(size * 0.4, size * 0.085, 1);
   });
-  Object.assign(pet.style, {
-    width: size + "px",
-    height: size + "px",
-    top: H / 2 - base - size + "px",
-  });
+  const petBox = size.toFixed(1) + "px",
+    petTop = (H / 2 - base - size).toFixed(1) + "px";
+  if (petBox + petTop !== placed) {
+    placed = petBox + petTop;
+    Object.assign(pet.style, { width: petBox, height: petBox, top: petTop });
+  }
   // The rug centre sits 86% down the original room. Project it to the seat.
   const depth = 1 + 500 / cam.position.z;
   const roomHeight = (H / 2 - base + 14) / 0.86;
@@ -524,7 +551,6 @@ function drawFrame(ms: number) {
       scene.remove(mesh);
       mesh.geometry.dispose();
       mesh.material.map?.dispose();
-      mesh.material.dispose();
       paper = null;
     } else {
       const smooth = (q: number) => clamp(q) ** 2 * (3 - 2 * clamp(q));
@@ -641,7 +667,7 @@ function drawFrame(ms: number) {
 }
 async function loadRoom() {
   const room = new Image();
-  room.src = "/img/room.jpg";
+  room.src = "/img/room.webp";
   await room.decode();
 
   const { width: w, height: h } = room;
@@ -649,9 +675,15 @@ async function loadRoom() {
     // Extend the foreground beneath the controls, leaving the rug undistorted.
     c.drawImage(room, 0, 0);
     c.drawImage(room, 0, h - 4, w, 4, 0, h, w, h);
-    c.filter = "blur(12px)";
-    c.drawImage(room, 0, h - 8, w, 8, -16, h, w + 32, h);
-    c.filter = "none";
+    // Soften by shrinking and stretching: Safari has no canvas blur filter.
+    const soft = document.createElement("canvas");
+    soft.width = Math.round(w / 24);
+    soft.height = 1;
+    const s = soft.getContext("2d")!;
+    s.imageSmoothingQuality = "high";
+    s.drawImage(room, 0, h - 8, w, 8, 0, 0, soft.width, 1);
+    c.imageSmoothingQuality = "high";
+    c.drawImage(soft, -16, h, w + 32, h);
     const shade = c.createLinearGradient(0, h * 0.94, 0, h * 1.35);
     shade.addColorStop(0, "#21152600");
     shade.addColorStop(1, "#211526");
@@ -683,13 +715,28 @@ async function startApp() {
   await document.fonts.ready;
   // Draw the sleeping pose behind the splash before revealing any controls.
   resize();
+  // Send every expression and the note to the graphics card now, so the first
+  // smile, yawn or feed doesn't stutter.
+  for (const map of [...monsterTextures, ...symbols.values()]) renderer.initTexture(map);
+  const sample = new T.Mesh(new T.PlaneGeometry(1, 1), paperMaterial);
+  sample.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(12).fill(1), 3));
+  scene.add(sample);
+  renderer.compile(scene, cam);
+  scene.remove(sample);
+  sample.geometry.dispose();
   drawFrame(performance.now());
   clearTimeout(retry);
   delete app.dataset.loading;
   // Hidden, not removed: React put it there.
   loading.hidden = true;
   play("music");
-  renderer.setAnimationLoop(drawFrame);
+  // Fast screens (120Hz and up) gain nothing here but a warm phone.
+  let drawn = 0;
+  renderer.setAnimationLoop((ms) => {
+    if (ms - drawn < 10) return;
+    drawn = ms;
+    drawFrame(ms);
+  });
 }
 startApp();
 

@@ -200,7 +200,8 @@ export function roomEffects(app: HTMLElement, bg: T.Mesh, play: (name: Sound, ra
     lit = !lit;
     b.setAttribute("aria-pressed", String(lit));
   }).setAttribute("aria-pressed", "false");
-  let previous = 0;
+  let previous = 0,
+    layout = "";
   return ({ W, H, cam, t, still, blocked, quiet, petSize }: Frame) => {
     const dt = previous ? Math.min(0.1, t - previous) : 0;
     previous = t;
@@ -210,7 +211,11 @@ export function roomEffects(app: HTMLElement, bg: T.Mesh, play: (name: Sound, ra
     const left = (W - w) / 2 - cam.position.x * scale,
       top = (H - h) / 2 - (bg.position.y - cam.position.y) * scale;
     wrap.hidden = blocked;
-    for (const item of lights) {
+    // Moving buttons makes the browser lay the page out, so only when needed.
+    const next = [left, top, w, h, W, H, petSize].map(Math.round).join();
+    const moved = next !== layout;
+    layout = next;
+    for (const item of moved ? lights : []) {
       const { button, x, y, w: width, h: height } = item;
       const cx = left + (x * w) / 900,
         cy = top + (y * h) / 1012.5;

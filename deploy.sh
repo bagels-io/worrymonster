@@ -10,7 +10,13 @@ PORT="${PORT:-3301}"   # keep in step with ecosystem.config.cjs and the infra si
 
 npm ci --no-audit --no-fund
 npm test
+# Keep the last week's built files too: pages opened before a deploy may still ask for them.
+OLD="$(mktemp -d)"
+trap 'rm -rf "$OLD"' EXIT
+if [ -d .next/static ]; then cp -a .next/static/. "$OLD"; fi
 npm run build
+cp -a --update=none "$OLD"/. .next/static/
+find .next/static -type f -mtime +7 -delete
 # Turbopack's build cache only speeds up the next build; don't keep it on the server.
 rm -rf .next/cache
 mkdir -p data   # the SQLite database (gitignored, kept across deploys)

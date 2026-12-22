@@ -24,6 +24,7 @@ Use HTTPS for microphone access outside localhost.
 | `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                 |
 | `migrations/`                       | Numbered SQL files, applied in order on first use; `PRAGMA user_version` records the last.           |
 | `src/server/env.ts`                 | Environment variables, checked with Zod. The list is in `.env.example`.                              |
+| `art/`                              | Full-quality originals of the art.                                                                   |
 | `public/`                           | Art, sounds and the speech model.                                                                    |
 | `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                               |
 | `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io runs deploy.sh on push; PM2 runs the app.                               |
@@ -45,6 +46,8 @@ Only the total number of worries eaten by everyone is saved, on the server throu
 The lullaby is queued on page load. Some browsers require interaction before audible playback. Voice replies in `src/monster/replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
 
 ## Art
+
+`art/` holds the full-quality originals. The page loads smaller WebP copies from `public/img/`, so after changing an original, export it again at about quality 90.
 
 The seated reference art supplies the textures for front-facing articulated meshes. Open `/sleep-options.html` to compare alternative sleep animations.
 

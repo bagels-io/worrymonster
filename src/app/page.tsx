@@ -1,11 +1,16 @@
 import Image from "next/image";
+import { preload } from "react-dom";
 import { Help } from "@/components/help";
 import { StartMonster } from "@/components/start-monster";
 import { site } from "@/lib/site";
 
+// What the scene draws, fetched before its code arrives.
+const art = ["room", "idle", "open", "chew", "burp", "turnaround", "gestures"];
+
 // Everything on the page, asleep and loading. src/monster/main.ts takes over from here: it draws the
 // room behind this markup and switches the sections by changing data-state on #app.
 export default function Home() {
+  for (const name of art) preload(`/img/${name}.webp`, { as: "image" });
   return (
     <div id="app" data-state="sleep" data-loading="">
       <div id="loading" role="status">
@@ -23,7 +28,7 @@ export default function Home() {
           <b id="count" /> Worries eaten
         </span>
         <Help />
-        <button id="sound" aria-label="Toggle sound">
+        <button id="sound" aria-label="Mute sound">
           <svg
             viewBox="0 0 24 24"
             width="23"
@@ -40,7 +45,7 @@ export default function Home() {
       </header>
       <h1>
         <Image
-          src="/img/logo.png"
+          src="/img/logo.webp"
           alt={site.name}
           width={1493}
           height={640}

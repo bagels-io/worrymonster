@@ -15,6 +15,18 @@ const masks = {
   left: "M180 522L325 540L366 589L312 653Q291 679 283 729L180 767Z",
   right: "M846 521L693 539L650 584L679 646Q706 690 727 744L850 769Z",
 };
+// Only the pixels around each mask need cleaning: x, y, width, height.
+const boxes = {
+  feet: [240, 740, 550, 172],
+  upLeft: [159, 457, 229, 191],
+  upRight: [637, 448, 214, 205],
+  head: [180, 160, 675, 471],
+  torso: [257, 532, 500, 385],
+  left: [180, 522, 187, 245],
+  right: [650, 521, 200, 248],
+};
+const textures: T.Texture[] = [];
+type Part = keyof typeof masks;
 function canvas() {
   const c = document.createElement("canvas");
   c.width = c.height = 1024;
@@ -22,20 +34,91 @@ function canvas() {
 }
 async function load(name: string) {
   const img = new Image();
-  img.src = "/img/" + name + (name.includes(".") ? "" : ".png");
+  img.src = "/img/" + name + ".webp";
   await img.decode();
   return img;
 }
-function material(src: Art, mask: keyof typeof masks) {
+// The studio backdrop leaves a pale outline in the fur. Recolour the outer
+// few pixels from the nearest clean fur, let them fall into shade and
+// feather them, so he melts into the dim room instead of being cut out.
+const RIM = 11;
+function cleanEdge(d: Uint8ClampedArray, w: number, [x0, y0, x1, y1]: number[]) {
+  const depth = new Uint8Array(w * w),
+    reach = new Uint8Array(w * w).fill(255),
+    from = new Int32Array(w * w);
+  for (let y = y0; y < y1; y++)
+    for (let i = y * w + x0, end = y * w + x1; i < end; i++) depth[i] = d[i * 4 + 3] < 128 ? 0 : 255;
+  // Two sweeps give each pixel its distance from the backdrop, then two more
+  // find the closest pixel deep enough in the fur to have a clean colour.
+  for (let y = y0 + 1; y < y1; y++)
+    for (let i = y * w + x0 + 1, end = y * w + x1; i < end; i++) {
+      const near = Math.min(depth[i - 1], depth[i - w]) + 1;
+      if (near < depth[i]) depth[i] = near;
+    }
+  for (let y = y1 - 2; y >= y0; y--)
+    for (let i = y * w + x1 - 2, end = y * w + x0; i >= end; i--) {
+      const near = Math.min(depth[i + 1], depth[i + w]) + 1;
+      if (near < depth[i]) depth[i] = near;
+      if (depth[i] >= RIM) {
+        reach[i] = 0;
+        from[i] = i;
+      }
+    }
+  for (let y = y0 + 1; y < y1; y++)
+    for (let i = y * w + x0 + 1, end = y * w + x1; i < end; i++) {
+      const j = reach[i - 1] < reach[i - w] ? i - 1 : i - w;
+      if (reach[j] + 1 < reach[i]) {
+        reach[i] = reach[j] + 1;
+        from[i] = from[j];
+      }
+    }
+  for (let y = y1 - 2; y >= y0; y--)
+    for (let i = y * w + x1 - 2, end = y * w + x0; i >= end; i--) {
+      const j = reach[i + 1] < reach[i + w] ? i + 1 : i + w;
+      if (reach[j] + 1 < reach[i]) {
+        reach[i] = reach[j] + 1;
+        from[i] = from[j];
+      }
+    }
+  for (let y = y0; y < y1; y++)
+    for (let i = y * w + x0, end = y * w + x1; i < end; i++) {
+      if (depth[i] >= RIM || reach[i] > RIM * 3) continue;
+      const mix = Math.min(1, (RIM - depth[i]) / (RIM * 0.6)),
+        shade = 0.52 + (0.48 * depth[i]) / RIM,
+        a = i * 4,
+        b = from[i] * 4;
+      for (let k = 0; k < 3; k++) d[a + k] = (d[a + k] + (d[b + k] - d[a + k]) * mix) * shade;
+      d[a + 3] *= Math.min(1, depth[i] / 7) ** 1.3;
+    }
+}
+const maskCache: Partial<Record<Part, Uint8Array>> = {};
+function maskAlpha(mask: Part) {
+  const cached = maskCache[mask];
+  if (cached) return cached;
   const c = canvas();
-  c.fillStyle = "#fff";
+  // A soft shadow cast from off to the side. Safari has no canvas blur filter.
+  c.shadowColor = "white";
+  c.shadowBlur = 6;
+  c.shadowOffsetX = 2048;
+  c.translate(-2048, 0);
   c.fill(new Path2D(masks[mask]));
-  c.globalCompositeOperation = "source-in";
+  const rgba = c.getImageData(0, 0, 1024, 1024).data,
+    alpha = new Uint8Array(1024 * 1024);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3];
+  return (maskCache[mask] = alpha);
+}
+function material(src: Art, mask: Part) {
+  const c = canvas();
   c.drawImage(src, 0, 0);
   const pixels = c.getImageData(0, 0, 1024, 1024),
     d = pixels.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (!d[i + 3]) continue;
+  // Leave room to measure the distance to edges just outside the part.
+  const [x, y, w, h] = boxes[mask],
+    pad = 2 * RIM,
+    box = [x - pad, y - pad, x + w + pad, y + h + pad];
+  for (let p = box[1] * 1024; p < box[3] * 1024; p++) {
+    const i = p * 4;
+    if ((p & 1023) < box[0] || (p & 1023) >= box[2] || !d[i + 3]) continue;
     const peak = Math.max(d[i], d[i + 2]),
       g = d[i + 1];
     if (g < 65 || g < peak + 10) continue;
@@ -46,11 +129,28 @@ function material(src: Art, mask: keyof typeof masks) {
     d[i + 2] *= edge;
     d[i + 1] = Math.min(peak * 0.88, g) * edge;
   }
+  const alpha = maskAlpha(mask);
+  cleanEdge(d, 1024, box);
+  // Cut the part out last, so only the real silhouette counts as an edge.
+  // Keep the colour under transparent pixels: a canvas would turn it black
+  // and draw a dark line along every joint.
+  for (let i = 3; i < d.length; i += 4) d[i] *= alpha[i >> 2] / 255;
   c.putImageData(pixels, 0, 0);
-  const tex = new T.CanvasTexture(c.canvas);
+  const tex = new T.DataTexture(new Uint8Array(d.buffer), 1024, 1024);
+  tex.userData.canvas = c.canvas;
+  tex.flipY = true;
+  tex.magFilter = T.LinearFilter;
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
   tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = 4;
-  return new T.MeshLambertMaterial({ map: tex, alphaTest: 0.38 });
+  textures.push(tex);
+  return new T.MeshLambertMaterial({
+    map: tex,
+    alphaTest: 0.06,
+    transparent: true,
+  });
 }
 // The burp photo has a paw against the left cheek. Reflect the clear
 // fur up to the lip so the entire sleeping smile can be replaced.
@@ -66,20 +166,25 @@ function face(base: Art, feature: Art, eyes: boolean, mouth: boolean) {
   const c = canvas();
   c.drawImage(base, 0, 0);
   const patch = canvas();
-  patch.filter = "blur(6px)";
+  // Draw off to the side and keep only the soft shadow. Safari has no canvas
+  // blur filter, which left hard edges around his eyes and mouth.
+  const aside = 2048;
+  patch.shadowColor = "white";
+  patch.shadowBlur = 12;
+  patch.shadowOffsetX = aside;
   patch.fillStyle = "white";
   patch.beginPath();
   if (eyes)
     for (const x of [430, 598]) {
-      patch.moveTo(x + 59, 436);
-      patch.ellipse(x, 436, 59, 48, 0, 0, 7);
+      patch.moveTo(x - aside + 59, 436);
+      patch.ellipse(x - aside, 436, 59, 48, 0, 0, 7);
     }
   if (mouth) {
-    patch.moveTo(626, 526);
-    patch.ellipse(516, 526, 110, 52, 0, 0, 7);
+    patch.moveTo(626 - aside, 526);
+    patch.ellipse(516 - aside, 526, 110, 52, 0, 0, 7);
   }
   patch.fill();
-  patch.filter = "none";
+  patch.shadowColor = "transparent";
   patch.globalCompositeOperation = "source-in";
   patch.drawImage(feature, 0, 0);
   c.drawImage(patch.canvas, 0, 0);
@@ -118,9 +223,10 @@ function palmBlend(arm: T.SkinnedMesh, raised: T.MeshLambertMaterial, d: number)
     x = 512 + d * 177;
   c.translate(x, 588);
   c.rotate(d * 1.61);
-  c.drawImage(raised.map!.image as HTMLCanvasElement, -x, -588);
+  c.drawImage(raised.map!.userData.canvas, -x, -588);
   const palm = new T.CanvasTexture(c.canvas);
   palm.colorSpace = T.SRGBColorSpace;
+  textures.push(palm);
   const blend = (arm.userData.blend = { value: 0 });
   const mat = arm.material as T.Material,
     coat = mat.onBeforeCompile;
@@ -146,6 +252,7 @@ function palmBlend(arm: T.SkinnedMesh, raised: T.MeshLambertMaterial, d: number)
    `,
       );
   };
+  textures.splice(textures.indexOf(raised.map!), 1);
   raised.map!.dispose();
   raised.dispose();
 }
@@ -178,12 +285,15 @@ export function makeMonster(scene: T.Scene) {
 
   const body = sculpt(rig, [260, 520, 766, 902], [512, 890, 0], torso, fallback);
   const arms = [-1, 1].map((d) => sculptArm(rig, d, fallback));
+  // Soft fur edges need whatever is behind them drawn first.
+  body.renderOrder = 1;
+  head.renderOrder = 3;
   let hasLegs = false;
 
   const readyAssets = Promise.allSettled([
     ...["idle", "chew", "open", "burp"].map(load),
-    load("turnaround.jpg"),
-    load("gestures.jpg"),
+    load("turnaround"),
+    load("gestures"),
   ]);
   const faces: Partial<Record<Face, T.MeshLambertMaterial>> = {};
   const { apply, uniforms } = coatMotion();
@@ -522,6 +632,7 @@ export function makeMonster(scene: T.Scene) {
         adjust * 13 +
         (i ? 38 * tip : 0);
       arm.position.z = 40 + rub * 95 + adjust * 67 + tuck * 90 + brace * 103 + (i ? 135 * tip : 0);
+      arm.renderOrder = arm.position.z > 90 ? 4 : 2;
       arm.scale.set(1 + rub * 0.13, 1 + tuck * 0.2 + rub * 0.18 + brace * 0.72 + (i ? 0.71 * tip : 0), 1);
       arm.position.y -= brace * 26 + tuck * 19;
       arm.userData.blend.value = T.MathUtils.smoothstep(extension, 0.46, 1.46);
@@ -530,5 +641,5 @@ export function makeMonster(scene: T.Scene) {
     });
     return moment.props;
   }
-  return { root, animate, ready };
+  return { root, animate, ready, textures };
 }

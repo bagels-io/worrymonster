@@ -1,5 +1,20 @@
 import type { Material, WebGLProgramParametersWithUniforms } from "three";
 
+// Light the fur like the furniture around him: cool night ambience, fairy
+// lights from both sides, and shade gathering towards the rug.
+const roomLight = `
+ vec3 furNormal=normalize(normal);
+ float furHeight=clamp((vMapUv.y-.12)/.7,0.,1.);
+ float grey=dot(outgoingLight,vec3(.3,.59,.11));
+ outgoingLight=mix(vec3(grey),outgoingLight,.86);
+ float shade=mix(.5,.8,smoothstep(0.,.75,furHeight));
+ shade*=mix(.62,1.,smoothstep(.05,.85,furNormal.z));
+ outgoingLight*=shade*vec3(.93,.86,.97);
+ float lampLeft=smoothstep(.15,.95,dot(furNormal,normalize(vec3(-.85,.45,.3))));
+ float lampRight=smoothstep(.2,1.,dot(furNormal,normalize(vec3(.85,.35,.3))));
+ outgoingLight+=(grey*.8+.02)*vec3(1.,.62,.3)*(lampLeft*.42+lampRight*.3)*(.4+.6*furHeight);
+`;
+
 // Local motion fields in the same coordinate system as the sculpt.
 // Move the coat independently of the eyes, leather, paws and brim.
 export function coatMotion() {
@@ -19,6 +34,10 @@ export function coatMotion() {
     material.customProgramCacheKey = () => region;
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, uniforms);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        roomLight + "#include <opaque_fragment>",
+      );
       shader.vertexShader =
         `
  uniform float clockFur,wind,twitch,tip,belly,toes,standing,swing;

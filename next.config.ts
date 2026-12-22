@@ -14,9 +14,9 @@ function commitCount() {
   return count && /^\d+$/.test(count) ? `v${count}` : "dev";
 }
 
-// Files in public/ have fixed names, so let browsers and Cloudflare keep them for a few hours
-// instead of asking again on every visit (the voice model alone is 41 MB).
-const cached = [{ key: "Cache-Control", value: "public, max-age=14400" }];
+// Files in public/ have fixed names, so Next would have browsers ask again on every visit.
+const cache = (value: string) => [{ key: "Cache-Control", value: `public, ${value}` }];
+const hours = cache("max-age=14400, stale-while-revalidate=604800");
 
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_APP_VERSION: commitCount() },
@@ -34,9 +34,9 @@ const nextConfig: NextConfig = {
     },
   },
   headers: async () => [
-    { source: "/img/:file*", headers: cached },
-    { source: "/audio/:file*", headers: cached },
-    { source: "/english.tar.gz", headers: cached },
+    { source: "/img/:file*", headers: hours },
+    { source: "/audio/:file*", headers: hours },
+    { source: "/english.tar.gz", headers: cache("max-age=2592000") },
   ],
 };
 
