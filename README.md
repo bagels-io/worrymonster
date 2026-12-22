@@ -70,7 +70,7 @@ Open `/sleep-options.html` to compare alternative sleep animations.
 
 - **Magic words**, when they are the whole note: dragon, boo, disco, party time, bubbles, rainbow, yay, space, snow, thank you and good night, with a few other spellings of each in `magic.ts`. "Abracadabra" picks one. Every tenth worry gets fireworks.
 - **Spicy worries.** Some notes catch fire and come back out as dragon breath, but never one that mentions fire.
-- **Things to tap:** his horns, his nose, his tummy six times quickly, bubbles and balloons, the toy box, the teddy, the moon and the lamps.
+- **Things to tap:** his horns, his nose, his tummy six times quickly, bubbles and balloons, the toy box, the teddy, the moon and the lights.
 - **Outside the windows:** snow and a sleigh in December, fireworks at New Year and on Bonfire Night, hearts on Valentine's Day, bats and a small ghost at Halloween.
 - **At a keyboard:** ↑ ↑ ↓ ↓ ← → ← → B A.
 
