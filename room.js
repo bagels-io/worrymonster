@@ -3,8 +3,8 @@ import * as T from "three";
 // Coordinates use the artwork's 900-unit design width. The overlay shares
 // the room plane's transform, including the extension below the floor.
 const panes = [
-  "M120 65L145 67V161L99 160Z M153 68L184 71L200 163L153 161Z M94 169L145 170V265L101 267Z M154 171L199 172V262L154 265Z",
-  "M380 88L402 90V169L362 168Z M410 91L447 95L453 171L411 170Z M357 176L403 178V253L364 255Z M411 178L452 179V249L411 252Z",
+  "M121 65L145 67V161L100 160Z M153 68L184 71L200 163L153 161Z M94 169L145 170V265L101.5 267L95.2 230L94 217Z M154 171L199 172V262L154 265Z",
+  "M381 88L402 90V169L363 168Z M410 91L447 95L453 171L411 170Z M356.6 176L403 178V253L364.5 255L359.2 231L356.6 213Z M411 178L452 179V249L411 252Z",
 ].map((path) => new Path2D(path));
 const bulbs = [
   [322, 73],
@@ -41,6 +41,46 @@ const bulbs = [
   [860, 254],
   [888, 234],
 ];
+// Clouds drift behind each window, clipped by the frame and curtains:
+// centre x at rest, y, scale and speed in design units per second.
+const windows = [
+  {
+    left: 93,
+    clouds: [
+      [108, 140, 0.68, 2.6],
+      [186, 200, 0.8, 3.4],
+      [84, 211, 0.6, 2.1],
+    ],
+  },
+  {
+    left: 356,
+    clouds: [
+      [370, 150, 0.62, 2.4],
+      [440, 203, 0.76, 3.1],
+      [352, 213, 0.58, 2.2],
+    ],
+  },
+];
+const cloud = new Image();
+cloud.src = "/img/cloud.png";
+function drift(c, { left, clouds }, clock) {
+  if (!cloud.naturalWidth) return;
+  for (const [x, y, size, speed] of clouds) {
+    const w = (cloud.naturalWidth / 1.493) * size,
+      h = (cloud.naturalHeight / 1.493) * size;
+    // Wrap well outside the glass so clouds never pop in or out.
+    const start = left - w / 2 - 6,
+      span = 107 + w + 12;
+    const at = start + ((((x - start + clock * speed) % span) + span) % span);
+    c.drawImage(
+      cloud,
+      at - w / 2,
+      y - h / 2 + Math.sin(clock * 0.35 + x) * 1.2,
+      w,
+      h,
+    );
+  }
+}
 const clamp = (x) => Math.max(0, Math.min(1, x));
 const brightness = (age, duration) =>
   age < 0 || age > duration ? 0 : Math.sin((Math.PI * age) / duration);
@@ -91,6 +131,7 @@ function meteor(c, f, offset, reverse) {
   c.fill();
   c.restore();
 }
+export const cloudReady = cloud.decode();
 export function roomEffects(bg, play) {
   const canvas = document.createElement("canvas");
   canvas.width = 1440;
@@ -153,36 +194,8 @@ export function roomEffects(bg, play) {
     lit = !lit;
     b.setAttribute("aria-pressed", String(lit));
   }).setAttribute("aria-pressed", "false");
-  // Animate the painted cloud banks by sampling along a soft local flow
-  // field. The influence ends before the woodwork and the moon.
-  bg.material.onBeforeCompile = (shader) => {
-    shader.uniforms.skyTime = skyTime;
-    shader.fragmentShader =
-      "uniform float skyTime;\n" +
-      shader.fragmentShader.replace(
-        "#include <map_fragment>",
-        `
-    vec2 p=vec2(vMapUv.x*900.,(1.-vMapUv.y)*1012.5);
-    vec2 q=p;
-    if(p.y>112. && p.y<240. && p.x<460.){
-      float offset=0.;
-      for(int i=0;i<2;i++){
-        vec2 loc=p-vec2(float(i)*258.,float(i)*9.);
-        float a=smoothstep(99.,116.,loc.x)*(1.-smoothstep(134.,145.,loc.x));
-        float b=smoothstep(155.,166.,loc.x)*(1.-smoothstep(184.,197.,loc.x));
-        float upper=1.-smoothstep(9.,19.,abs(loc.y-141.));
-        float lower=1.-smoothstep(10.,24.,abs(loc.y-211.));
-        float right=1.-smoothstep(9.,22.,abs(loc.y-201.));
-        offset+=a*(upper*sin(skyTime*.25)+lower*sin(skyTime*.19))*5.5+b*right*sin(skyTime*.22)*6.;
-      }
-      q.x-=offset;
-    }
-    diffuseColor*=texture2D(map,vec2(q.x/900.,1.-q.y/1012.5));
-   `,
-      );
-  };
-  const skyTime = { value: 0 };
-  let previous = 0;
+  let previous = 0,
+    layout = "";
   return ({ W, H, cam, t, still, blocked, quiet, petSize }) => {
     const dt = previous ? Math.min(0.1, t - previous) : 0;
     previous = t;
@@ -192,7 +205,11 @@ export function roomEffects(bg, play) {
     const left = (W - w) / 2 - cam.position.x * scale,
       top = (H - h) / 2 - (bg.position.y - cam.position.y) * scale;
     wrap.hidden = blocked;
-    for (const item of lights) {
+    // Moving buttons makes the browser lay the page out, so only when needed.
+    const next = [left, top, w, h, W, H, petSize].map(Math.round).join();
+    const moved = next !== layout;
+    layout = next;
+    for (const item of moved ? lights : []) {
       const { button, x, y, w: width, h: height } = item;
       const cx = left + (x * w) / 900,
         cy = top + (y * h) / 1012.5;
@@ -210,7 +227,6 @@ export function roomEffects(bg, play) {
         });
     }
     if (!still && !quiet && !blocked) clock += dt;
-    skyTime.value = still ? 0 : clock;
     // The same lights fall on whoever is sitting on the rug.
     const mood = {
       dim: 1,
@@ -231,11 +247,13 @@ export function roomEffects(bg, play) {
       automatic = clock + 12 + Math.random() * 15;
       which = Math.random() < 0.7 ? 1 : 0;
     }
+    c.globalCompositeOperation = "source-over";
     c.clearRect(0, 0, 900, 360);
-    c.globalCompositeOperation = "lighter";
     for (let i = 0; i < 2; i++) {
       c.save();
       c.clip(panes[i]);
+      drift(c, windows[i], clock);
+      c.globalCompositeOperation = "lighter";
       if (!i) c.translate(-257, -12);
       if (!still) {
         if (which === i) meteor(c, (clock - shoot) / 1.17, 4, false);
@@ -244,6 +262,7 @@ export function roomEffects(bg, play) {
       }
       c.restore();
     }
+    c.globalCompositeOperation = "lighter";
     const moon = still ? 0 : brightness(clock - shower, 2.75);
     glow(
       c,

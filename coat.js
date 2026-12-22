@@ -1,3 +1,18 @@
+// Light the fur like the furniture around him: cool night ambience, fairy
+// lights from both sides, and shade gathering towards the rug.
+const roomLight = `
+ vec3 furNormal=normalize(normal);
+ float furHeight=clamp((vMapUv.y-.12)/.7,0.,1.);
+ float grey=dot(outgoingLight,vec3(.3,.59,.11));
+ outgoingLight=mix(vec3(grey),outgoingLight,.86);
+ float shade=mix(.5,.8,smoothstep(0.,.75,furHeight));
+ shade*=mix(.62,1.,smoothstep(.05,.85,furNormal.z));
+ outgoingLight*=shade*vec3(.93,.86,.97);
+ float lampLeft=smoothstep(.15,.95,dot(furNormal,normalize(vec3(-.85,.45,.3))));
+ float lampRight=smoothstep(.2,1.,dot(furNormal,normalize(vec3(.85,.35,.3))));
+ outgoingLight+=(grey*.8+.02)*vec3(1.,.62,.3)*(lampLeft*.42+lampRight*.3)*(.4+.6*furHeight);
+`;
+
 // Local motion fields in the same coordinate system as the sculpt.
 // Move the coat independently of the eyes, leather, paws and brim.
 export function coatMotion() {
@@ -11,15 +26,21 @@ export function coatMotion() {
     belly: { value: 0 },
     standing: { value: 0 },
     swing: { value: 0 },
+    hatKnock: { value: 0 },
+    bagKnock: { value: 0 },
     toes: { value: 0 },
   };
   function apply(material, region) {
     material.customProgramCacheKey = () => region;
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        roomLight + "#include <opaque_fragment>",
+      );
       shader.vertexShader =
         `
- uniform float clockFur,wind,twitch,tip,belly,toes,standing,swing;
+ uniform float clockFur,wind,twitch,tip,belly,toes,standing,swing,hatKnock,bagKnock;
  uniform vec2 glance;uniform vec3 shoulder;
  float patchWeight(vec2 p,vec2 c,vec2 r){
    vec2 d=(p-c)/r;
@@ -44,6 +65,7 @@ export function coatMotion() {
  float eye=patchWeight(mirrored,vec2(84.,438.),vec2(50.,46.));
  transformed.xy+=eye*glance;
  transformed.xy+=tip*hat*vec2((p.y-320.)*.21-6.,(p.x-550.)*.21+13.);
+ transformed.xy+=hatKnock*hat*vec2((320.-p.y)*.46+15.,(560.-p.x)*.46-3.);
  float ear=smoothstep(177.,264.,mirrored.x)*patchWeight(mirrored,vec2(240.,422.),vec2(120.,88.));
  transformed.y+=ear*twitch*(side>0.?20.:-12.);
  transformed.z+=ear*twitch*10.;
@@ -62,17 +84,15 @@ export function coatMotion() {
  transformed.z+=belly*tummy*24.;
  transformed.x+=belly*tummy*(p.x-512.)*.09;
  transformed.y+=belly*bag*6.;
- // Lift the chest while the legs straighten and the soles rotate down.
- float hip=smoothstep(37.,117.,mirrored.x);
- float foot=smoothstep(750.,823.,p.y)*hip;
- float upper=1.-smoothstep(752.,870.,p.y);
- transformed.y+=standing*mix(109.*upper+92.*(1.-hip)*(1.-upper),-.39*(891.-p.y),foot);
- transformed.x-=standing*side*foot*42.;
- transformed.z-=standing*foot*46.;
+ // Extend the lower body without translating the toe line.
+ float knee=clamp((p.y-745.)/146.,0.,1.);
+ transformed.y+=standing*109.*(1.-knee);
+ transformed.z*=1.-.34*standing*knee;
  float satchel=patchWeight(p,vec2(344.,705.),vec2(122.,100.));
  float shoulder=strap*(1.-smoothstep(360.,650.,p.x));
  transformed.xy+=swing*vec2(satchel*(24.+.16*(p.y-706.)),max(satchel,shoulder)*22.+satchel*(p.x-343.)*.18);
  transformed.z+=swing*satchel*14.;
+ transformed.xy+=bagKnock*satchel*vec2((p.y-690.)*.46-10.,(p.x-385.)*.46-16.);
  `
        : `fur=1.-smoothstep(663.,717.,p.y);`
  }

@@ -1,4 +1,6 @@
-import { roomEffects } from "./room.js";
+import { cloudReady, roomEffects } from "./room.js";
+import { danger } from "./danger.js";
+import { fitInput } from "./fit.js";
 import { makeSparks } from "./sparks.js";
 import { approach, babble, clamp, mouthTrack, smooth } from "./motion.js";
 import {
@@ -42,41 +44,56 @@ const $ = (s) => document.querySelector(s),
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 let state = "sleep",
   n = 0,
+  total = null,
   start = 0,
   jig = -10,
   paper,
   muted = false;
+// This visitor's own count: he grows a little with each of their first ten.
 try {
   n = Math.max(0, parseInt(localStorage.getItem("eaten")) || 0);
 } catch {}
-function updateCount() {
-  $("#count").textContent = n;
+// Everyone's total, so it only ever goes up. The worry itself is never sent.
+function updateCount(value) {
+  if (!Number.isSafeInteger(value)) return;
+  total = Math.max(total ?? 0, value);
+  $("#count").textContent = total.toLocaleString("en-GB");
+  delete $("#badge").dataset.waiting;
 }
-updateCount();
+async function syncCount(method = "GET") {
+  try {
+    const res = await fetch("/api/count", {
+      method,
+      keepalive: method === "POST",
+    });
+    if (res.ok) updateCount((await res.json()).total);
+  } catch {}
+}
+syncCount();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) syncCount();
+});
 const ctx = new AudioContext(),
   gain = ctx.createGain(),
   buffers = {};
 gain.connect(ctx.destination);
 const voice = (i) => "reply-" + String(i + 1).padStart(2, "0");
-for (const name of [
-  "crumple",
-  "gulp",
-  "chew",
-  "burp",
-  "giggle",
-  "sparkle",
-  "music",
-  ...replies.map((_, i) => voice(i)),
-]) {
-  fetch("/audio/" + name + ".mp3")
-    .then((r) => r.arrayBuffer())
-    .then((b) => ctx.decodeAudioData(b))
-    .then((b) => {
-      buffers[name] = b;
-      if (name === "music") play(name);
-    })
-    .catch(() => {});
-}
+const audioReady = Promise.allSettled(
+  [
+    "crumple",
+    "gulp",
+    "chew",
+    "burp",
+    "giggle",
+    "sparkle",
+    "music",
+    ...replies.map((_, i) => voice(i)),
+  ].map(async (name) => {
+    const response = await fetch("/audio/" + name + ".mp3");
+    if (response.ok)
+      buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
+  }),
+);
 let music;
 // Queue the loop immediately. Some browsers suspend the context until a gesture.
 function unlockAudio() {
@@ -131,12 +148,26 @@ function volume() {
 $("#sound").onclick = () => {
   muted = !muted;
   volume();
+  $("#sound").setAttribute(
+    "aria-label",
+    muted ? "Turn sound on" : "Mute sound",
+  );
   $("#waves").setAttribute(
     "d",
     muted ? "M16 9l6 6m0 -6l-6 6" : "M15 8q4 4 0 8M18 5q7 7 0 14",
   );
 };
-const renderer = new T.WebGLRenderer({ antialias: true }),
+function createRenderer() {
+  try {
+    return new T.WebGLRenderer({ antialias: true });
+  } catch (error) {
+    // Say so, rather than leaving the loading screen up for ever.
+    $("#loading span").textContent =
+      "Worry Monster can't be drawn in this browser. Please try another one.";
+    throw error;
+  }
+}
+const renderer = createRenderer(),
   scene = new T.Scene(),
   cam = new T.PerspectiveCamera(45, 1, 1, 5000);
 body.prepend(renderer.domElement);
@@ -149,9 +180,10 @@ function texture(w, h, draw) {
   t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-function plane(map, z, segments = 1) {
+const flat = new T.PlaneGeometry(1, 1);
+function plane(map, z) {
   const m = new T.Mesh(
-    new T.PlaneGeometry(1, 1, segments, segments),
+    flat,
     new T.MeshBasicMaterial({
       map,
       transparent: true,
@@ -164,7 +196,14 @@ function plane(map, z, segments = 1) {
   return m;
 }
 import { makeMonster } from "./monster.js";
-const { root: monster, animate, light, detail } = makeMonster(scene);
+const {
+  root: monster,
+  animate,
+  light,
+  detail,
+  ready: monsterReady,
+  textures: monsterTextures,
+} = makeMonster(scene);
 const sparks = makeSparks(scene);
 // Only the paper uses these; the monster carries his own night lighting.
 scene.add(new T.HemisphereLight(0xe4e6ff, 0x8a7bb4, 1.75));
@@ -217,9 +256,7 @@ function resize() {
 }
 onresize = resize;
 resize();
-let pointer = [0, 0, -99],
-  parallaxX = 0,
-  parallaxY = 0;
+let pointer = [0, 0, -99];
 onpointermove = (e) => {
   pointer = [
     e.clientX / W - 0.5,
@@ -252,13 +289,17 @@ function wake() {
 }
 $("#wake").onclick = wake;
 let hatTap = -10,
+  bagTap = -10,
   typed = -10;
-input.addEventListener("input", () => (typed = performance.now() / 1000));
+input.addEventListener("input", () => {
+  typed = performance.now() / 1000;
+  fitInput(input);
+});
 pet.onclick = (event) => {
   if (state === "sleep") return wake();
   if (listening || danger(input.value)) return;
   const now = performance.now() / 1000;
-  if (now - Math.max(jig, hatTap) < 0.42) return;
+  if (now - Math.max(jig, hatTap, bagTap) < 0.42) return;
   const r = pet.getBoundingClientRect();
   side = event.detail
     ? event.clientX < r.left + r.width / 2
@@ -280,8 +321,17 @@ pet.onclick = (event) => {
     play("sparkle");
     return;
   }
+  if (
+    event.detail &&
+    Math.abs(event.clientY - r.top - r.height * 0.73) < r.height * 0.1 &&
+    Math.abs(event.clientX - r.left - r.width * 0.25) < r.width * 0.1
+  ) {
+    bagTap = now;
+    jig = -10;
+    play("crumple");
+    return;
+  }
   jig = now;
-  hatTap = -10;
   tickle = pickTickle();
   play(
     "giggle",
@@ -294,55 +344,47 @@ $("#again").onclick = $("#back").onclick = () => {
   show("idle");
   input.focus();
 };
-function danger(text) {
-  return /suicid|unalive|hurt(ing)? (myself|my self|someone)|harm(ing)? (myself|my self|someone)|kill(ing)? (myself|my self)|ending my life|end my own life|wish i could die|want to disappear|want to be dead|die by|going to die|can t stay safe|don t want to exist|don t want to be alive|no reason to live|can t do this anymore|being hit|beat(s|ing)? me|molest|violence|bully|self ?(harm|injur)|kill myself|end (it all|my life)|take my (own )?life|hurt myself|harm myself|cut(ting)? myself|overdos|want to die|wanna die|wish i (was|were) dead|don t want to (live|be here|wake up)|better off without me|can t go on|unsafe|danger|not safe|don t feel safe|scared to go home|abus|assault|raped|threaten|hitting me|hits me|hurting me|hurts me|hurt me|kill me|kill (him|her|someone|them)|\bkms\b/.test(
-    text
-      .toLowerCase()
-      .replace(/[^a-z]+/g, " ")
-      .replace(/\b(don|can)t\b/g, "$1 t"),
-  );
-}
+// One material for every note: a new one each time would be compiled again,
+// which stalls the animation just as he is fed.
+const paperMaterial = new T.MeshStandardMaterial({
+  map: texture(1, 1, () => {}),
+  roughness: 0.95,
+  transparent: true,
+  vertexColors: true,
+  side: T.DoubleSide,
+});
 let events = [],
   origin;
 $("#feed").onclick = () => {
   cancelVoice();
   bonus = null;
-  jig = hatTap = -10;
+  jig = hatTap = bagTap = -10;
   const text = input.value.trim();
   if (!text) return input.focus();
   input.value = "";
+  fitInput(input);
   if (danger(text)) {
     show("safe");
     return;
   }
   const r = $("#note").getBoundingClientRect();
   origin = H / 2 - r.y - r.height / 2;
-  paper = plane(
-    texture(840, 300, (c) => {
-      c.fillStyle = "#fff9e9";
-      c.fillRect(0, 0, 840, 300);
-      c.fillStyle = "#e7dece";
-      for (let y = 58; y < 300; y += 46) c.fillRect(0, y, 840, 2);
-      c.font = "bold 34px Nunito";
-      c.fillStyle = "#483452";
-      Array.from(text.replace(/\s/g, " "))
-        .join("")
-        .match(/.{1,28}/gu)
-        .forEach((l, i) => c.fillText(l, 30, 50 + i * 46, 780));
-    }),
-    3,
-    32,
-  );
-  const stock = paper.material;
-  paper.renderOrder = 30;
-  paper.material = new T.MeshStandardMaterial({
-    map: stock.map,
-    roughness: 0.95,
-    transparent: true,
-    vertexColors: true,
-    side: T.DoubleSide,
+  paper = new T.Mesh(new T.PlaneGeometry(1, 1, 32, 32), paperMaterial);
+  paperMaterial.map = texture(840, 300, (c) => {
+    c.fillStyle = "#fff9e9";
+    c.fillRect(0, 0, 840, 300);
+    c.fillStyle = "#e7dece";
+    for (let y = 58; y < 300; y += 46) c.fillRect(0, y, 840, 2);
+    c.font = "bold 34px Nunito";
+    c.fillStyle = "#483452";
+    Array.from(text.replace(/\s/g, " "))
+      .join("")
+      .match(/\S{34}|.{1,34}(?=\s|$)/gu)
+      .forEach((l, i) => c.fillText(l.trim(), 30, 50 + i * 46, 780));
   });
-  stock.dispose();
+  scene.add(paper);
+  paper.renderOrder = 30;
+  paper.noteHeight = r.height;
   paper.frustumCulled = false;
   const a = paper.geometry.attributes.position;
   paper.geometry.setAttribute(
@@ -376,7 +418,11 @@ $("#feed").onclick = () => {
 };
 function finish() {
   n++;
-  updateCount();
+  try {
+    localStorage.setItem("eaten", n);
+  } catch {}
+  if (total !== null) updateCount(total + 1);
+  syncCount("POST");
   if (!reduced.matches)
     $("#count").animate(
       [
@@ -387,9 +433,6 @@ function finish() {
       ],
       { duration: 530, easing: "ease-out" },
     );
-  try {
-    localStorage.setItem("eaten", n);
-  } catch {}
   const last = pickReply();
   $("p").textContent = replies[last];
 
@@ -398,9 +441,9 @@ function finish() {
   homeTimer = setTimeout(
     () => {
       if (state === "happy") {
-        hatTap = jig = -10;
+        hatTap = bagTap = jig = -10;
         bonus = null;
-        show("sleep");
+        show("idle");
       }
     },
     Math.max(3000, (buffers[voice(last)]?.duration || 0) * 1000 + 80),
@@ -415,7 +458,8 @@ const several = (n) => Array.from({ length: n }, () => scatter({}));
 const dust = several(26),
   crumbs = several(20),
   confetti = several(22);
-let base = 0,
+let placed = "",
+  base = 0,
   size = 0,
   last = 0,
   mood = { lamp: 1, moon: 1, dim: 1 };
@@ -588,7 +632,7 @@ function fold(u, f, still, trackX, trackY, mouth) {
     const curl = Math.sin(Math.PI * clamp(u / 0.42)) * (still ? 0 : 1);
     const sheet = [
       x * w * (1 - 0.46 * fold),
-      y * 118 * (1 - 0.2 * fold) - curl * 34 * x * x,
+      y * paper.noteHeight * (1 - 0.2 * fold) - curl * 34 * x * x,
       ridge * 31 + lift * 16 * (x * x + y * y) + curl * 26 * Math.sin(x * 5 + u * 9),
     ];
     for (let h = 0; h < 3; h++)
@@ -626,7 +670,6 @@ function tossPaper() {
   scene.remove(paper);
   paper.geometry.dispose();
   paper.material.map.dispose();
-  paper.material.dispose();
   paper = null;
 }
 
@@ -642,7 +685,7 @@ function watchSpeed(dt) {
   }
 }
 
-renderer.setAnimationLoop((ms) => {
+function drawFrame(ms) {
   const still = reduced.matches,
     t = ms / 1000,
     u = state === "eat" ? t - start : -1;
@@ -651,7 +694,9 @@ renderer.setAnimationLoop((ms) => {
   last = t;
   watchSpeed(elapsed);
   while (events.length && events[0][0] <= u) {
-    const name = events.shift()[1];
+    const [due, name] = events.shift();
+    // Coming back to a hidden tab: don't play every missed sound at once.
+    if (u - due > 0.6) continue;
     play(
       name,
       name === "burp"
@@ -690,8 +735,6 @@ renderer.setAnimationLoop((ms) => {
   const faceY = (base + size * 0.62) / H;
   X = clamp((pointer[0] * W) / (size * 2.1), -0.55, 0.55) * interest;
   Y = clamp(((pointer[1] + faceY) * H) / (size * 2.1), -0.55, 0.55) * interest;
-  parallaxX = approach(parallaxX, pointer[0] * interest, 3.2, dt);
-  parallaxY = approach(parallaxY, pointer[1] * interest, 3.2, dt);
 
   const props = animate({
     state,
@@ -710,6 +753,7 @@ renderer.setAnimationLoop((ms) => {
     meal,
     burst,
     hatTap,
+    bagTap,
     typed,
     typing: typed > jig && t - typed < 1.6,
     listening,
@@ -745,11 +789,12 @@ renderer.setAnimationLoop((ms) => {
     );
     m.material.opacity = air ** 2;
   });
-  Object.assign(pet.style, {
-    width: size + "px",
-    height: size + "px",
-    top: H / 2 - base - size + "px",
-  });
+  const petBox = size.toFixed(1) + "px",
+    petTop = (H / 2 - base - size).toFixed(1) + "px";
+  if (petBox + petTop !== placed) {
+    placed = petBox + petTop;
+    Object.assign(pet.style, { width: petBox, height: petBox, top: petTop });
+  }
   // The rug centre sits 86% down the original room. Project it to the seat.
   const depth = 1 + 500 / cam.position.z;
   const roomHeight = (H / 2 - base + 14) / 0.86;
@@ -760,9 +805,8 @@ renderer.setAnimationLoop((ms) => {
   );
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
   const shake = still || u < 3.7 ? 0 : 6 * Math.exp(-(u - 3.7) * 6);
-  cam.position.x =
-    parallaxX * 10 + (still ? 0 : 1.6 * Math.sin(t * 0.21)) + shake * Math.sin(t * 71);
-  cam.position.y = parallaxY * 8 + shake * Math.cos(t * 83);
+  cam.position.x = shake * Math.sin(t * 71);
+  cam.position.y = shake * Math.cos(t * 83);
   if (paper) {
     if (u >= 1.4) tossPaper();
     else fold(u, thrown, still, trackX, trackY, mouth);
@@ -779,33 +823,83 @@ renderer.setAnimationLoop((ms) => {
     quiet: t - typed < 1.6,
   });
   renderer.render(scene, cam);
-});
-const picture = (src) =>
-  new Promise((done) => {
-    const img = new Image();
-    img.onload = () => done(img);
-    img.onerror = () => done(null);
-    img.src = src;
+}
+async function loadRoom() {
+  const [room, floor] = await Promise.all(
+    ["room", "floor"].map(async (name) => {
+      const img = new Image();
+      img.src = "/img/" + name + ".webp";
+      await img.decode().catch(() => {});
+      return img;
+    }),
+  );
+  const { naturalWidth: w, naturalHeight: h } = room;
+  if (!w) return;
+  bg.material.map = texture(w, 2 * h, (c) => {
+    // Below the photo the same boards carry on towards us, into the dark.
+    c.fillStyle = "#211526";
+    c.fillRect(0, 0, w, 2 * h);
+    c.drawImage(room, 0, 0);
+    if (floor.naturalWidth) c.drawImage(floor, 0, h - 24);
+    const shade = c.createLinearGradient(0, h * 0.95, 0, h * 1.42);
+    shade.addColorStop(0, "#21152600");
+    shade.addColorStop(0.4, "#21152690");
+    shade.addColorStop(1, "#211526");
+    c.fillStyle = shade;
+    c.fillRect(0, h * 0.95, w, 1.05 * h);
   });
-Promise.all([picture("/img/bg.jpg"), picture("/img/floor.jpg")]).then(
-  ([room, floor]) => {
-    if (!room) return;
-    const { width: w, height: h } = room;
-    bg.material.map = texture(w, 2 * h, (c) => {
-      // Below the photo the same boards carry on towards us, into the dark.
-      c.fillStyle = "#211526";
-      c.fillRect(0, 0, w, 2 * h);
-      c.drawImage(room, 0, 0);
-      if (floor) c.drawImage(floor, 0, h - 24);
-      const shade = c.createLinearGradient(0, h * 0.95, 0, h * 1.42);
-      shade.addColorStop(0, "#21152600");
-      shade.addColorStop(0.4, "#21152690");
-      shade.addColorStop(1, "#211526");
-      c.fillStyle = shade;
-      c.fillRect(0, h * 0.95, w, 1.05 * h);
-    });
-  },
-);
+}
+async function startApp() {
+  const loading = $("#loading");
+  const retry = setTimeout(() => {
+    loading.querySelector("span").textContent = "Still loading…";
+    const button = document.createElement("button");
+    button.textContent = "Try again";
+    button.onclick = () => location.reload();
+    loading.append(button);
+  }, 15000);
+  const logo = $("h1 img");
+  await Promise.allSettled([
+    monsterReady,
+    loadRoom(),
+    cloudReady,
+    audioReady,
+    logo.decode().catch(() => {
+      $("h1").textContent = "Worry Monster";
+    }),
+    document.fonts.load("600 20px Fredoka"),
+    document.fonts.load("700 16px Nunito"),
+  ]);
+  await document.fonts.ready;
+  // Draw the sleeping pose behind the splash before revealing any controls.
+  resize();
+  // Send him and the note to the graphics card now, so the first yawn or feed
+  // doesn't stutter.
+  for (const map of [...monsterTextures, ...sparks.textures])
+    renderer.initTexture(map);
+  const sample = new T.Mesh(new T.PlaneGeometry(1, 1), paperMaterial);
+  sample.geometry.setAttribute(
+    "color",
+    new T.BufferAttribute(new Float32Array(12).fill(1), 3),
+  );
+  scene.add(sample);
+  renderer.compile(scene, cam);
+  scene.remove(sample);
+  sample.geometry.dispose();
+  drawFrame(performance.now());
+  clearTimeout(retry);
+  delete body.dataset.loading;
+  loading.remove();
+  play("music");
+  // Fast screens (120Hz and up) gain nothing here but a warm phone.
+  let drawn = 0;
+  renderer.setAnimationLoop((ms) => {
+    if (ms - drawn < 10) return;
+    drawn = ms;
+    drawFrame(ms);
+  });
+}
+startApp();
 
 const help = $("#help"),
   wrap = $("#helpWrap");

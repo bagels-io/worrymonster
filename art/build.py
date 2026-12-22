@@ -1,6 +1,6 @@
 """Cut the seated reference art into soft-edged, separately movable layers.
 
-Reads art/source/*.png (green screen) and writes public/rig/ (and rig.json):
+Reads art/*.png (green screen) and writes public/rig/ (and rig.json):
   atlas.webp  colour for every layer, bled past its edges
   shape.webp  coverage for every layer
   aux.webp    half size: R fur mask, G soft inner volume, B strand noise
@@ -38,7 +38,7 @@ def smooth(a, lo, hi):
 
 def matte(name):
     """Known-background matting: solve colour and coverage per pixel."""
-    path = os.path.join(ROOT, "source", name + ".png")
+    path = os.path.join(ROOT, name + ".png")
     I = cv2.imread(path)[:, :, ::-1].astype(np.float32)
     G, M = I[..., 1], np.maximum(I[..., 0], I[..., 2])
     sure = ~nd.binary_dilation(G - M > 18, iterations=5)

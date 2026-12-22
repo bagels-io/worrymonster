@@ -5,10 +5,69 @@
     name="viewport"
     content="width=device-width,initial-scale=1"
   /><title>Worry Monster</title>
-  <body data-state="sleep">
+  <link rel="preload" as="image" href="/img/room.webp" />
+  <link rel="preload" as="image" href="/img/floor.webp" />
+  <link rel="preload" as="image" href="/rig/atlas.webp" crossorigin />
+  <link rel="preload" as="image" href="/rig/shape.webp" crossorigin />
+  <link rel="preload" as="image" href="/rig/aux.webp" crossorigin />
+  <link rel="preload" as="fetch" href="/rig/fur.bin" crossorigin />
+
+  <style>
+    body[data-loading] {
+      margin: 0;
+      background: #17172e;
+    }
+    body[data-loading] > :not(#loading) {
+      visibility: hidden;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 18px;
+      background: radial-gradient(ellipse at center, #302b50, #15152c 75%);
+      color: #fff4d8;
+      font:
+        600 17px system-ui,
+        sans-serif;
+    }
+    #loading svg {
+      filter: drop-shadow(0 0 14px #ffcf785c);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #loading svg {
+        animation: moonlight 2s ease-in-out infinite alternate;
+      }
+      @keyframes moonlight {
+        to {
+          transform: translateY(-7px) rotate(-7deg);
+        }
+      }
+    }
+  </style>
+  <body data-state="sleep" data-loading>
+    <div id="loading" role="status">
+      <svg
+        width="86"
+        height="76"
+        viewBox="0 0 86 76"
+        fill="#ffda84"
+        aria-hidden="true"
+      >
+        <path d="M47 7a31 31 0 1 0 24 47A29 29 0 0 1 47 7" />
+        <path
+          fill="#fff4cf"
+          d="M64 6l2.5 8.5L75 17l-8.5 2.5L64 28l-2.5-8.5L53 17l8.5-2.5zM52 30l1.5 5.5L59 37l-5.5 1.5L52 44l-1.5-5.5L45 37l5.5-1.5z"
+        />
+      </svg>
+      <span>Getting his room ready…</span>
+    </div>
     <header>
-      <span id="badge" aria-live="polite"
-        ><b id="count">0</b> Worries eaten
+      <span id="badge" aria-live="polite" data-waiting
+        ><b id="count"></b> Worries eaten
       </span>
       <div id="helpWrap">
         <button
@@ -46,11 +105,11 @@
           <div>
             <svg aria-hidden="true" viewBox="0 0 24 24">
               <path d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg
-            >Your words stay on this device.
+            >We never save your words or send them to a server.
           </div>
         </div>
       </div>
-      <button id="sound" aria-label="Toggle sound">
+      <button id="sound" aria-label="Mute sound">
         <svg
           viewBox="0 0 24 24"
           width="23"
@@ -67,7 +126,7 @@
     </header>
     <h1>
       <img
-        src="/img/logo.png"
+        src="/img/logo.webp"
         alt="Worry Monster"
         width="1493"
         height="640"
@@ -83,6 +142,7 @@
       <button id="wake">Tap to wake him</button>
       <section id="note" hidden>
         <textarea
+          rows="1"
           aria-label="Your worry"
           autocomplete="off"
           spellcheck="false"

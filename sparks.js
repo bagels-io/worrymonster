@@ -285,6 +285,7 @@ export function makeSparks(scene, limit = 140) {
   scene.add(mesh);
   let n = 0;
   return {
+    textures: [map],
     begin() {
       n = 0;
     },

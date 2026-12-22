@@ -1,7 +1,8 @@
 import * as T from "three";
-import { gesture, chooseIdle } from "./idle.js";
-import { pulse } from "./surprises.js";
-import { makeRig, SHOULDER, wrist } from "./rig.js";
+import { gesture, chooseIdle, sleepYawnClock } from "./idle.js";
+import { fumble, pulse } from "./surprises.js";
+import { reachFor, SHOULDER, wrist } from "./arm.js";
+import { makeRig } from "./rig.js";
 import {
   approach,
   blinker,
@@ -22,7 +23,7 @@ export function makeMonster(scene) {
     rig = makeRig();
   scene.add(root);
   root.add(rig.group);
-  rig.ready.catch(() => {
+  const ready = rig.ready.catch(() => {
     const placeholder = new T.Mesh(
       new T.SphereGeometry(36),
       new T.MeshBasicMaterial({ color: 0xb79ad2 }),
@@ -73,6 +74,8 @@ export function makeMonster(scene) {
     curlR: spring(3.1, 0.33),
     reachL: spring(3, 0.9),
     reachR: spring(3, 0.9),
+    hugL: spring(3, 0.8),
+    hugR: spring(3, 0.8),
     stand: spring(3.2, 0.9),
     dragX: spring(2.6, 0.3),
     dragY: spring(3, 0.3),
@@ -81,7 +84,8 @@ export function makeMonster(scene) {
     toesR: spring(5, 0.45),
   };
   const blink = blinker(),
-    pickIdle = chooseIdle();
+    pickIdle = chooseIdle(),
+    sleepYawn = sleepYawnClock();
   const random = Math.random;
   let last = 0,
     next = 0,
@@ -105,7 +109,7 @@ export function makeMonster(scene) {
 
   function animate(now) {
     const { time, u, X, Y, still, jig, phase = 0, guest } = now;
-    const { trackX = 0, trackY = 0, tickle, side = 1, hatTap = -10 } = now;
+    const { trackX = 0, trackY = 0, tickle, side = 1, hatTap = -10, bagTap = -10 } = now;
     const { meal, burst, typing, typed = -10, listening, track } = now;
     if (!rig.group.visible) return;
     const dt = still ? 30 : clamp(time - last, 0.0001, 0.1);
@@ -129,9 +133,14 @@ export function makeMonster(scene) {
     const age = time - jig;
     const reacting = !still && idle && !listening && !typing;
     const giggle = reacting ? hold(age, 0, 1.5, 0.07, 0.5) : 0;
-    const tapped = still || eat ? 0 : hold(time - hatTap, 0.02, 1.25, 0.16, 0.45);
+    // A knock to his hat or bag, then a paw comes to put it straight.
+    const loose = !still && !eat,
+      hatFix = fumble(loose ? time - hatTap : -1),
+      bagFix = fumble(loose ? time - bagTap : -1);
+    const shock = Math.max(hatFix.shock, bagFix.shock),
+      fixing = Math.max(shock, hatFix.reach, bagFix.reach);
     const quiet =
-      reacting && since > 2.2 && age > 1.9 && !guest && !tapped && time - typed > 1.6;
+      reacting && since > 2.2 && age > 1.9 && !guest && !fixing && time - typed > 1.6;
     if (!quiet || !next) {
       next = t + 3.2 + random() * 3.6;
       action = -1;
@@ -141,7 +150,8 @@ export function makeMonster(scene) {
       next = t + 6.4 + random() * 5.5;
     }
     const elapsed = t - began;
-    const g = gesture(action, elapsed);
+    const yawnAge = sleepYawn(sleep && !still, t);
+    const g = yawnAge === null ? gesture(action, elapsed) : gesture("yawn", yawnAge);
 
     // ------------------------------------------------------------ resting body
     const calm = still ? 0 : 1;
@@ -166,6 +176,8 @@ export function makeMonster(scene) {
       curlR = g.curl - 0.1,
       reachL = 0,
       reachR = 0,
+      hugL = 0,
+      hugR = 0,
       earL = g.earL,
       earR = g.earR,
       hatHop = g.hat * 20,
@@ -190,8 +202,9 @@ export function makeMonster(scene) {
       pupil = 0.45 + g.pupil,
       tremble = 0;
     const rub = g.rub,
-      adjust = g.bag,
-      tip = Math.max(g.tip, tapped);
+      adjust = Math.max(g.bag, bagFix.reach),
+      tip = Math.max(g.tip, hatFix.reach),
+      brace = still ? 0 : g.brace;
 
     // ----------------------------------------------------------------- attention
     // Look at the pointer, with the small restless darts real eyes make.
@@ -211,26 +224,19 @@ export function makeMonster(scene) {
     let follow = 1;
 
     if (sleep) {
-      const settle = from ? smooth(since, 0.2, 2.1) : 1;
-      const nodOff = from ? hold(since, 0.55, 1.35, 0.3, 0.3) : 0;
-      const yawn = from ? hold(since, 0.05, 1.25, 0.4, 0.4) : 0;
-      lids = mix(0.35 * smooth(since, 0, 0.5), 1, smooth(since, 0.65, 1.7));
-      if (!from || still) lids = 1;
-      lids = Math.max(lids, 0.95 * yawn);
-      jaw = 0.42 * yawn;
-      wide = 0.74;
+      lids = 1;
       follow = 0;
       attend(0, 0.5, 1);
-      roll += -0.15 * settle - 0.05 * nodOff + 0.014 * calm * Math.sin(breathPhase * 6.28);
-      pitch += 0.13 * settle + 0.09 * nodOff - 0.035 * breath * calm;
-      lift -= 9 * settle - 7 * breath * calm;
-      squash -= 0.012 * settle - 0.012 * breath * calm;
+      roll += -0.15 + 0.12 * g.yawn + 0.014 * calm * Math.sin(breathPhase * 6.28);
+      pitch += 0.13 - 0.035 * breath * calm;
+      lift -= 9 - 7 * breath * calm;
+      squash -= 0.012 - 0.012 * breath * calm;
       smile = 0.5;
-      worry = 0;
-      const snore = calm * settle * smooth(cycle, 0.45, 0.6) * (1 - smooth(cycle, 0.8, 0.95));
+      const snore =
+        calm * (1 - g.yawn) * smooth(cycle, 0.45, 0.6) * (1 - smooth(cycle, 0.8, 0.95));
       ooh = 0.2 * snore;
       puffL = puffR = 0.2 * snore;
-      wind = 0.35;
+      wind = 0.35 + g.wind;
       const twitch = t % 7.4;
       earL += 0.7 * wave(twitch - 2, 0.24) + 0.5 * wave(twitch - 2.3, 0.2);
       earR += 0.6 * wave(twitch - 5.6, 0.24);
@@ -343,8 +349,8 @@ export function makeMonster(scene) {
         const rock = Math.sin(age * 8.4);
         roll += side * 0.2 * rock * giggle;
         sway -= side * 30 * rock * giggle;
-        armL += (0.55 + 0.4 * rock * side) * giggle;
-        armR += (0.55 - 0.4 * rock * side) * giggle;
+        // Laughing so much he has to hold his tummy.
+        hugL = hugR = giggle;
         pitch -= 0.08 * giggle;
       } else if (tickle === "hiccups") {
         const first = wave(age, 0.46),
@@ -388,16 +394,34 @@ export function makeMonster(scene) {
         sway += 10 * Math.sin(age * 7) * hide;
       }
     }
-    if (tapped) {
-      attend(0.35, -1.15, hold(time - hatTap, 0, 0.6, 0.08));
-      browL += tapped;
-      browR += tapped;
-      smile += 0.4 * tapped;
-      once("hat" + hatTap, true, () => {
-        s.hatHop.kick(330);
-        s.hatRoll.kick(4.5);
-        s.squash.kick(-1.4);
-        s.lift.kick(-90);
+    if (fixing) {
+      // A little "oh!", a look at what moved, and pleased once it is straight.
+      follow *= 1 - fixing;
+      attend(0.5, -1.1, Math.max(hatFix.shock, hatFix.reach));
+      attend(-0.85, 1, Math.max(bagFix.shock, bagFix.reach));
+      ooh = Math.max(ooh, 0.6 * smooth(shock, 0.1, 0.7));
+      browL += shock + 0.3 * fixing;
+      browR += shock + 0.3 * fixing;
+      pupil -= 0.5 * shock;
+      squash += 0.03 * shock;
+      roll += 0.07 * hatFix.shock - 0.1 * hatFix.reach + 0.1 * bagFix.reach;
+      pitch += 0.06 * hatFix.reach + 0.12 * bagFix.reach - 0.06 * shock;
+      earL += 0.6 * shock;
+      earR += 0.6 * shock;
+      const fixed = Math.max(hold(time - hatTap, 1.7, 2.6, 0.2, 0.3), hold(time - bagTap, 1.7, 2.6, 0.2, 0.3));
+      smile += 0.5 * fixed;
+      lids = Math.max(lids, fixed);
+      joy = Math.max(joy, fixed);
+      once("hat" + hatTap, time - hatTap < 0.2, () => {
+        s.hatHop.kick(260);
+        s.squash.kick(-1.2);
+        s.lift.kick(-80);
+      });
+      once("bag" + bagTap, time - bagTap < 0.2, () => {
+        s.bag.kick(3.4);
+        s.belly.kick(8);
+        s.sway.kick(90);
+        s.jiggleX.kick(150);
       });
     }
 
@@ -589,6 +613,8 @@ export function makeMonster(scene) {
         turnTake = 0.5 + 0.5 * Math.sin(t * 1.9);
       armL += talk * (0.42 + 0.85 * emphasis * turnTake) + 1.62 * cheer;
       armR += talk * (0.42 + 0.85 * emphasis * (1 - turnTake)) + 1.62 * cheer;
+      // That was delicious: a paw on a full tummy before he waves his hands.
+      hugR = still ? 0 : hold(since, 0.85, 3.3, 0.4, 0.5);
       if (cheer) {
         const shake = Math.sin(since * 22);
         armL += 0.22 * shake * cheer;
@@ -630,10 +656,10 @@ export function makeMonster(scene) {
     s.jiggleX.to(clamp(-V("sway") * 0.05, -16, 16), dt);
     s.jiggleY.to(clamp(-V("squash") * 7 - V("lift") * 0.018, -14, 14), dt);
     s.hatRoll.to(
-      clamp(-0.075 * V("roll") - 0.0009 * V("sway") + hatRoll, -0.5, 0.5) + 0.42 * tip,
+      clamp(-0.075 * V("roll") - 0.0009 * V("sway") + hatRoll, -0.5, 0.5) + 0.36 * tip * (1 - hatFix.knock),
       dt,
     );
-    s.hatHop.to(hatHop + 10 * tip + clamp(-V("lift") * 0.03, 0, 9), dt);
+    s.hatHop.to(hatHop + 9 * tip + 7 * hatFix.knock + clamp(-V("lift") * 0.03, 0, 9), dt);
     if (s.hatHop.x < 0) {
       s.hatHop.x = 0;
       s.hatHop.v *= -0.3;
@@ -721,55 +747,79 @@ export function makeMonster(scene) {
     face.low.value.set(clamp(s.low.x), clamp(s.low.x));
     face.gaze.value.set(s.lookX.x, s.lookY.x);
     face.hatGap.value = s.hatHop.x;
-    rig.hat.set(s.hatRoll.x + s.roll.x * 0.12, s.hatHop.x);
+    const hatTurn = s.hatRoll.x + s.roll.x * 0.12 - 0.44 * hatFix.knock;
+    rig.hat.set(hatTurn, s.hatHop.x);
+
+    // Things a paw may go to, wherever they are now: hat brim, mouth, tummy
+    // and the floor in front of him.
+    const brimX = 92 * Math.cos(hatTurn) + 26 * Math.sin(hatTurn),
+      brimY = 26 * Math.cos(hatTurn) - 92 * Math.sin(hatTurn);
+    const brim = rig.onHead(566 + brimX, 318 + brimY - s.hatHop.x, 110),
+      lips = rig.onHead(514, 540, 150);
 
     const paws = [];
     arms.forEach((arm, i) => {
       const d = i * 2 - 1,
         name = i ? "R" : "L";
       const angle = s["arm" + name],
-        curl = s["curl" + name],
-        reach = s["reach" + name];
-      const across = reach.to(i ? reachR : reachL, dt);
+        curl = s["curl" + name];
+      const across = clamp(s["reach" + name].to(i ? reachR : reachL, dt)),
+        hug = clamp(s["hug" + name].to(i ? hugR : hugL, dt));
       const tipping = i ? tip : 0,
         patting = i ? 0 : clamp(adjust, -0.4, 1.2);
-      let want = i ? armR : armL;
-      want = mix(want, 3.08 + 0.09 * Math.sin(elapsed * 15 + i * 2), rub);
-      want = mix(want, 2.62 + 0.1 * Math.sin((time - jig) * 13), across);
-      want = mix(want, 2.5, tipping);
-      want -= 0.42 * patting;
-      angle.to(want, dt);
-      curl.to(
-        clamp((i ? curlR : curlL) - 0.055 * V("arm" + name), -1, 1) +
-          0.75 * across +
-          0.62 * tipping,
+      const bent = curl.to(
+        clamp((i ? curlR : curlL) - 0.055 * V("arm" + name), -1, 1) * (1 - brace) -
+          1.25 * across -
+          0.6 * hug +
+          0.5 * tipping -
+          0.12 * brace,
         dt,
       );
       const at = rig.carried(...SHOULDER[i]);
-      const far = 1 + 0.24 * rub + 0.27 * across + 0.42 * tipping;
+      const x = at[0] + jitter * 0.7,
+        y =
+          at[1] +
+          13 * rub +
+          9 * patting +
+          34 * tipping -
+          14 * hug -
+          22 * brace +
+          s.lift.x * 0.25 * (1 - brace);
+      let want = (i ? armR : armL) - 0.42 * patting,
+        far = 1 + 0.24 * rub;
+      want = mix(want, 3.08 + 0.09 * Math.sin(elapsed * 15 + i * 2), rub);
+      const touch = (k, [px, py]) => {
+        if (k < 0.002) return;
+        const [turn, reach] = reachFor(i, d * bent * 1.35, px - x, py - y);
+        want = mix(want, turn, k);
+        far = mix(far, reach, k);
+      };
+      const rubbing = 6 * Math.sin(time * 7);
+      touch(hug, rig.carried(512 + d * (76 + rubbing), 706 - rubbing));
+      touch(brace, [d * 118 + s.sway.x * 0.2, 22]);
+      touch(across, [lips[0] + d * 16, lips[1]]);
+      touch(tipping, brim);
+      angle.to(want, dt);
       arm.move.value.set(
-        at[0] - (SHOULDER[i][0] - 512) + jitter * 0.7,
-        at[1] - (891 - SHOULDER[i][1]) + 13 * rub + 8 * across + 9 * patting + s.lift.x * 0.25,
+        x - (SHOULDER[i][0] - 512),
+        y - (891 - SHOULDER[i][1]),
         60 * rub + 50 * patting,
       );
-      arm.stretch.value.set(far, far);
+      // Longer reaches come from the arm more than from the paw.
+      arm.stretch.value.set(1 + (far - 1) * 0.55, far);
       arm.turn.value.set(0, 0, d * angle.x - s.sway.x * 0.0009);
-      arm.curl.value = d * curl.x * 1.35;
-      arm.palm.value = smooth(Math.abs(angle.x), 0.5, 1.4);
+      arm.curl.value = d * bent * 1.35;
+      arm.palm.value = smooth(angle.x, 0.5, 1.4) * (1 - tipping);
       arm.drag.value.set(
         s.dragX.x * 0.7 - 0.03 * d * V("arm" + name),
         s.dragY.x * 0.7,
       );
-      rig.order(i ? "armR" : "armL", angle.x > 1.2 ? 24 : 18);
+      rig.order(
+        i ? "armR" : "armL",
+        angle.x > 1.2 || across > 0.35 ? 24 : 18,
+      );
       const [handX, handY] = wrist(i, arm.turn.value.z, arm.curl.value, far);
-      const sx = SHOULDER[i][0] - 512 + arm.move.value.x,
-        sy = 891 - SHOULDER[i][1] + arm.move.value.y;
-      paws.push([
-        sx,
-        sy,
-        sx + handX,
-        sy + handY,
-      ]);
+      paws.push([x, y, x + handX, y + handY]);
     });
     body.armA.value.set(paws[0][0], paws[0][1] - 10, paws[0][2] + 5, paws[0][3] - 10);
     body.armB.value.set(paws[1][0], paws[1][1] - 10, paws[1][2] + 5, paws[1][3] - 10);
@@ -782,7 +832,7 @@ export function makeMonster(scene) {
 
     const strap = rig.carried(346, 652);
     bag.move.value.set(strap[0] + 166, strap[1] - 239 + 6 * adjust, 0);
-    bag.turn.value.set(0, 0, s.bag.x - s.sway.x * 0.0009);
+    bag.turn.value.set(0, 0, s.bag.x - s.sway.x * 0.0009 + 0.44 * bagFix.knock);
     const tuck = smooth(stand, 0.1, 0.5);
     legs.forEach((leg, i) => {
       const d = i * 2 - 1;
@@ -801,7 +851,7 @@ export function makeMonster(scene) {
       const d = i * 2 - 1,
         hip = rise + 38 + squeeze * 40,
         scale = hip / 148;
-      const step = d * Math.sin((elapsed - 1) * 7) * hold(elapsed, 1, 2.7, 0.3) * stand;
+      const step = d * Math.sin((elapsed - 1.2) * 7) * hold(elapsed, 1.25, 2.75, 0.3) * stand;
       leg.fade.value = smooth(stand, 0.06, 0.32);
       leg.move.value.set(
         d * 84 - (SHOULDER[i][0] - 512) + s.sway.x * 0.3,
@@ -838,5 +888,5 @@ export function makeMonster(scene) {
     shared.density.value = k;
     shared.fineness.value = 1 + (1 - k) * 0.7;
   }
-  return { root, animate, light, detail };
+  return { root, animate, light, detail, ready, textures: rig.textures };
 }

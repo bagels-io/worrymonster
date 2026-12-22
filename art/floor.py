@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 VANISH = 83.2, 302.1
-room = cv2.imread("public/img/bg.jpg").astype(np.float32)
+room = cv2.imread("art/room.jpg").astype(np.float32)
 h, w = room.shape[:2]
 H = 384  # rows to make
 OVER = 24  # of those, how many fade in over the end of the photo
@@ -56,6 +56,6 @@ floor *= 1 + (np.clip(start, 0.5, 1.8) - 1) * ease
 fade = np.linspace(0, 1, OVER)[:, None, None]
 floor[:OVER] = room[h - OVER:] * (1 - fade) + floor[:OVER] * fade
 floor = np.clip(floor, 0, 255).astype(np.uint8)
-cv2.imwrite("public/img/floor.jpg", floor, [cv2.IMWRITE_JPEG_QUALITY, 84])
+cv2.imwrite("public/img/floor.webp", floor, [cv2.IMWRITE_WEBP_QUALITY, 86])
 if len(sys.argv) > 1:  # a picture of the join, to check it by eye
     cv2.imwrite(sys.argv[1], np.vstack([room[int(h * 0.75):h - OVER].astype(np.uint8), floor]))

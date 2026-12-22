@@ -1,3 +1,4 @@
+import { fitInput } from "./fit.js";
 let model;
 export function setupVoice(input, mic, status, ctx, mute) {
   let session;
@@ -42,7 +43,11 @@ export function setupVoice(input, mic, status, ctx, mute) {
       model ??= import("vosk-browser").then((v) =>
         v.createModel("/english.tar.gz", -1),
       );
-      const engine = await model;
+      // Only a failed download is worth repeating. A blocked microphone isn't.
+      const engine = await model.catch((error) => {
+        model = null;
+        throw error;
+      });
       if (session !== s) return;
       status.textContent = "Allow microphone access";
       s.stream = await navigator.mediaDevices.getUserMedia({
@@ -56,6 +61,7 @@ export function setupVoice(input, mic, status, ctx, mute) {
       const update = (text, final) => {
         if (session !== s) return;
         input.value = [s.prefix, text].filter(Boolean).join(" ").slice(0, 140);
+        fitInput(input);
         input.scrollTop = input.scrollHeight;
         if (final) s.prefix = input.value;
         if ((final && s.stopping) || input.value.length >= 140) {
@@ -78,7 +84,6 @@ export function setupVoice(input, mic, status, ctx, mute) {
       }, 30000);
     } catch (e) {
       if (session !== s) return;
-      if (!s.rec) model = null;
       close(s);
       status.textContent =
         e.name === "NotAllowedError"

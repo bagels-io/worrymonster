@@ -1,5 +1,6 @@
 import * as T from "three";
 import data from "./rig.json";
+import { BEND, REST, SHOULDER } from "./arm.js";
 
 // The character is a stack of soft-edged layers cut from the reference art
 // (see art/build.py). Every vertex keeps its art coordinate, so bending the
@@ -41,7 +42,7 @@ uniform vec2 jiggle;
 #ifdef LIMB
 uniform vec3 axis;
 uniform float curl;
-#define BEND .16
+#define BEND ${BEND.toFixed(3)}
 #endif
 #ifdef LEG
 uniform vec2 toes;
@@ -83,27 +84,30 @@ vec3 place(vec2 q, float z) {
   q.x += (q.x - pivot.x) * toes.y * .16 * k.x;
   z += toes.x * 20. * k.x;
 #endif
-  vec3 v = vec3((q.x - pivot.x) * stretch.x, (pivot.y - q.y) * stretch.y, z - pivot.z);
-  float roll = turn.z;
+  vec3 v = vec3(q.x - pivot.x, pivot.y - q.y, z - pivot.z);
 #ifdef LIMB
-  // Bend along an arc below the shoulder, so the paw keeps its shape.
+  // Lengthen along the arm, widen across it, then bend along an arc below the
+  // shoulder so the paw keeps its shape.
   float reach = axis.z * stretch.y, start = BEND * reach, arc = reach - start;
   vec2 across = vec2(-axis.y, axis.x);
-  float s1 = dot(v.xy, axis.xy), off = dot(v.xy, across);
+  float s1 = dot(v.xy, axis.xy) * stretch.y, off = dot(v.xy, across) * stretch.x;
+  vec2 mid = vec2(s1, off);
   if (s1 > start) {
     float k = (abs(curl) < .002 ? .002 : curl) / arc;
     float t1 = min(s1 - start, arc), past = s1 - start - t1, a1 = k * t1;
     if (off * k > .8) off = .8 / k;
-    vec2 mid = vec2(start + sin(a1) / k, (1. - cos(a1)) / k) + past * vec2(cos(a1), sin(a1));
+    mid = vec2(start + sin(a1) / k, (1. - cos(a1)) / k) + past * vec2(cos(a1), sin(a1));
     mid += off * vec2(-sin(a1), cos(a1));
-    v.xy = mid.x * axis.xy + mid.y * across;
   }
+  v.xy = mid.x * axis.xy + mid.y * across;
+#else
+  v.xy *= stretch;
 #endif
   float c = cos(turn.x), t = sin(turn.x);
   v.yz = vec2(c * v.y - t * v.z, t * v.y + c * v.z);
   c = cos(turn.y); t = sin(turn.y);
   v.xz = vec2(c * v.x + t * v.z, c * v.z - t * v.x);
-  v.xy = spin(v.xy, roll);
+  v.xy = spin(v.xy, turn.z);
   return v + vec3(pivot.x - 512., 891. - pivot.y, pivot.z) + move;
 }
 vec3 face(vec2 slope) {
@@ -465,29 +469,6 @@ const where = (name) => ({
   frame: v4([...data.layers[name].from.slice(0, 2), 0, 0]),
 });
 
-export const SHOULDER = [
-  [335, 588],
-  [689, 588],
-];
-// Direction and reach of the resting arms, y-up from the shoulder.
-const REST = [
-  [-0.55, -0.835, 142],
-  [0.56, -0.83, 146],
-];
-
-// Where the wrist ends up, from the shoulder, once an arm is turned and bent.
-export function wrist(i, roll, curl, far) {
-  const [ax, ay, length] = REST[i];
-  const k = (Math.abs(curl) < 0.002 ? 0.002 : curl) / 0.84;
-  const s = 0.16 + Math.sin(k * 0.84) / k,
-    d = (1 - Math.cos(k * 0.84)) / k;
-  const x = s * ax - d * ay,
-    y = s * ay + d * ax;
-  const c = Math.cos(roll),
-    n = Math.sin(roll);
-  return [(x * c - y * n) * length * far, (x * n + y * c) * length * far];
-}
-
 export function makeRig() {
   const group = new T.Group();
   group.scale.setScalar(100 / 670);
@@ -643,10 +624,12 @@ export function makeRig() {
   add("hat", hat, ["HAT"], 22, false, "hat", 10);
 
   const loader = new T.TextureLoader();
+  const textures = [];
   const texture = async (name, srgb) => {
     const t = await loader.loadAsync("/rig/" + name + ".webp");
     if (srgb) t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = 4;
+    textures.push(t);
     return t;
   };
   const ready = Promise.all([
@@ -682,6 +665,23 @@ export function makeRig() {
       px * Math.sin(roll) + py * Math.cos(roll) + body.move.value.y,
     ];
   }
+  // The same for a point on his head, `z` in front of the page.
+  function onHead(x, y, z) {
+    const { move, turn, stretch, pivot } = head;
+    let a = (x - pivot.value.x) * stretch.value.x,
+      b = (pivot.value.y - y) * stretch.value.y,
+      c = z - pivot.value.z;
+    const { x: pitch, y: yaw, z: roll } = turn.value;
+    [b, c] = [
+      b * Math.cos(pitch) - c * Math.sin(pitch),
+      b * Math.sin(pitch) + c * Math.cos(pitch),
+    ];
+    a = a * Math.cos(yaw) + c * Math.sin(yaw);
+    return [
+      a * Math.cos(roll) - b * Math.sin(roll) + pivot.value.x - 512 + move.value.x,
+      a * Math.sin(roll) + b * Math.cos(roll) + 891 - pivot.value.y + move.value.y,
+    ];
+  }
   function show(name, on) {
     meshes[name].forEach((m) => (m.visible = on));
   }
@@ -691,6 +691,7 @@ export function makeRig() {
   return {
     group,
     ready,
+    textures,
     shared,
     head,
     face,
@@ -701,6 +702,7 @@ export function makeRig() {
     legs,
     bag,
     carried,
+    onHead,
     show,
     order,
   };

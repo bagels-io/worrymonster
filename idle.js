@@ -18,12 +18,31 @@ export const gestures = [
 export const chooseIdle = () =>
   shuffleBag([...gestures, "tip", "stretch", "curious", "wave"]);
 
+// Now and then he yawns in his sleep. Gives the age of the yawn, or null.
+export function sleepYawnClock(random = Math.random) {
+  let next, started;
+  return (enabled, time) => {
+    if (!enabled) {
+      next = started = undefined;
+      return null;
+    }
+    next ??= time + 6 + random() * 6;
+    if (time >= next) {
+      started = time;
+      next = time + 22 + random() * 20;
+    }
+    return started !== undefined && time - started < 4 ? time - started : null;
+  };
+}
+
 // Offsets from the resting pose. Angles are radians, distances are art pixels
 // and everything else runs from 0 to 1. The springs in monster.js turn these
 // targets into weight, overlap and follow-through.
 const rest = () => ({
   stand: 0,
+  brace: 0,
   rub: 0,
+  yawn: 0,
   bag: 0,
   tip: 0,
   hat: 0,
@@ -74,25 +93,28 @@ export function gesture(name, t) {
   const arc = wave(0, 3);
   switch (name) {
     case "stand": {
-      // Crouch, push up, shuffle proudly, then plop back down.
-      p.stand = smooth(t, 0.42, 0.86) * (1 - smooth(t, 3.02, 3.4));
-      const up = p.stand;
+      // Both paws on the rug, push up, shuffle proudly, then feel for the
+      // floor again and plop back down.
+      const push = wave(0, 0.96),
+        settle = wave(3.04, 0.96),
+        dance = hold(t, 1.25, 2.75, 0.3);
+      p.brace = push + settle;
+      p.stand = smooth(t, 0.46, 1.06) * (1 - smooth(t, 3.24, 3.86));
       p.squash =
-        -0.1 * wave(0.05, 0.62) +
-        0.07 * wave(0.45, 0.5) -
-        0.06 * wave(2.72, 0.5) -
-        0.09 * wave(3.3, 0.42);
-      p.lean = 13 * Math.sin((t - 1) * 7) * hold(t, 1, 2.7, 0.3);
-      p.tilt = -0.05 * Math.sin((t - 1) * 7) * hold(t, 1, 2.7, 0.3);
-      p.nod = 0.12 * wave(0, 0.7) - 0.07 * up;
-      p.armL = p.armR = 0.55 * wave(0.3, 0.9) + 0.34 * up + 0.5 * wave(2.95, 0.8);
-      p.brow = 0.6 * up;
-      p.smile = 0.35 * up;
-      p.joy = hold(t, 1.7, 2.6);
+        -0.07 * push + 0.07 * wave(0.62, 0.6) - 0.05 * settle - 0.08 * wave(3.66, 0.34);
+      p.lean = 12 * Math.sin((t - 1.2) * 7) * dance;
+      p.tilt = -0.05 * Math.sin((t - 1.2) * 7) * dance;
+      p.nod = 0.2 * push + 0.15 * settle - 0.07 * p.stand;
+      p.lift = -34 * push - 24 * settle;
+      p.armL = p.armR = 0.24 * dance + 0.5 * wave(0.86, 0.7);
+      p.brow = 0.6 * p.stand;
+      p.smile = 0.35 * p.stand;
+      p.joy = hold(t, 1.75, 2.65);
       p.lids = p.joy;
-      p.jaw = 0.32 * hold(t, 1.7, 2.5);
+      p.jaw = 0.32 * hold(t, 1.75, 2.55);
       p.wide = 0.2;
-      p.belly = 0.5 * wave(3.3, 0.4);
+      p.belly = 0.5 * wave(3.66, 0.34);
+      look(0, 0.8, Math.min(1, p.brace));
       break;
     }
     case "rub": {
@@ -117,18 +139,23 @@ export function gesture(name, t) {
       look(-0.75, 0.95, hold(t, 0.1, 2.5));
       break;
     case "yawn": {
-      const gape = hold(t, 0.45, 2.3, 0.85, 0.5);
-      p.jaw = 0.86 * gape;
-      p.wide = -0.22 * gape;
-      p.lids = hold(t, 0.35, 2.75, 0.6, 0.5) + 0.85 * wave(2.9, 0.3);
-      p.scrunch = 0.5 * hold(t, 1, 2.2, 0.4);
-      p.nod = -0.17 * gape + 0.08 * wave(2.3, 1);
-      p.lift = 13 * gape;
-      p.armL = 0.95 * hold(t, 0.6, 2.7, 0.7);
-      p.armR = 0.7 * hold(t, 0.7, 2.8, 0.7);
-      p.curl = 0.35 * gape;
-      p.squash = 0.045 * gape - 0.04 * wave(2.3, 0.7);
-      p.earL = p.earR = 0.5 * gape;
+      // Paws drift up by his ears, a huge breath in, then he melts.
+      const gape = hold(t, 0.4, 2.65, 0.95, 0.7),
+        reach = hold(t, 0.3, 3.05, 1, 0.95);
+      p.yawn = gape;
+      p.jaw = 0.94 * gape;
+      p.wide = -0.24 * gape;
+      p.lids = hold(t, 0.3, 3.15, 0.65, 0.5) + 0.85 * wave(3.25, 0.3);
+      p.scrunch = 0.5 * hold(t, 1, 2.4, 0.4);
+      p.nod = 0.05 * wave(0, 0.8) - 0.19 * gape + 0.09 * wave(2.6, 1.3);
+      p.lift = 17 * gape - 7 * wave(2.7, 1.2);
+      p.armL = 1.88 * reach;
+      p.armR = 1.8 * hold(t, 0.4, 3.15, 1, 0.95);
+      p.curl = 0.3 * gape + 0.08 * Math.sin(t * 19) * hold(t, 1.4, 2.2);
+      p.squash = 0.05 * gape - 0.04 * wave(2.6, 1);
+      p.spread = 0.6 * gape;
+      p.earL = p.earR = -0.4 * gape + 0.6 * wave(2.7, 1.1);
+      p.wind = 0.5 * wave(2, 1.5);
       p.worry = 0.6 * gape;
       p.brow = 0.5 * gape;
       break;
