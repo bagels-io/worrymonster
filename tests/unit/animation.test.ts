@@ -1,20 +1,17 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  shuffleBag,
-  meals,
-  bursts,
-  tickles,
-  flight,
-  chewPhase,
-} from "./surprises.js";
+import { Group, MeshBasicMaterial, Vector3 } from "three";
+import { test } from "vitest";
+import { chooseIdle, gesture, gestures, sleepYawnClock } from "@/monster/idle";
+import { sculptArm } from "@/monster/sculpt";
+import { bursts, chewPhase, flight, meals, shuffleBag, tickles } from "@/monster/surprises";
+
 test("no adjacent repeats and all variants per round", () => {
   for (const choices of [meals, bursts, tickles]) {
-    const next = shuffleBag(choices);
-    let last;
+    const next = shuffleBag<string>(choices);
+    let last: string | undefined;
     for (let round = 0; round < 1000; round++) {
       const seen = new Set();
-      for (const _ of choices) {
+      for (let i = 0; i < choices.length; i++) {
         const n = next();
         assert.notEqual(last, n);
         seen.add(n);
@@ -24,16 +21,15 @@ test("no adjacent repeats and all variants per round", () => {
     }
   }
 });
+
 test("every flight lands at the mouth and five chews finish by the pause", () => {
   for (const meal of meals) {
-    for (const side of [-1, 1])
-      for (const t of [0, 1])
-        assert.ok(Math.hypot(...flight(meal, t, side)) < 1e-8);
+    for (const side of [-1, 1]) for (const t of [0, 1]) assert.ok(Math.hypot(...flight(meal, t, side)) < 1e-8);
     assert.equal(chewPhase(meal, 1.4), 0);
     assert.equal(chewPhase(meal, 3.2), 5);
   }
 });
-import { gestures, gesture, chooseIdle, sleepYawnClock } from "./idle.js";
+
 test("all idle routines play and settle back to neutral", () => {
   const pick = chooseIdle();
   const seen = new Set(Array.from({ length: gestures.length + 4 }, pick));
@@ -66,31 +62,27 @@ test("sleep yawns stretch, settle, recur and cancel on wake or reduced motion", 
   assert.equal(age(true, 0), null);
   assert.equal(age(true, 8), null);
   assert.equal(age(true, 9), 0);
-  const peak = gesture("yawn", age(true, 10.8));
+  const peak = gesture("yawn", age(true, 10.8)!);
   assert.equal(peak.face, "yawn");
   assert(peak.arm > 1.8 && peak.nod < 0 && peak.lift > 17);
-  assert.equal(gesture("yawn", age(true, 12.3)).face, "sleep");
+  assert.equal(gesture("yawn", age(true, 12.3)!).face, "sleep");
   assert.equal(age(true, 13), null);
   assert.equal(age(true, 41), 0);
   assert.equal(age(false, 42), null);
   assert.equal(age(true, 43), null);
 });
 
-import { Group, Vector3 } from "three";
-import { sculptArm } from "./sculpt.js";
-
 test("elbows and wrists bend the paw while the shoulder stays anchored", () => {
   for (const side of [-1, 1]) {
-    const arm = sculptArm(new Group(), side);
+    const arm = sculptArm(new Group(), side, new MeshBasicMaterial());
     const [, elbow, wrist] = arm.skeleton.bones;
     const positions = arm.geometry.attributes.position;
-    const point = (i) => new Vector3().fromBufferAttribute(positions, i);
-    const sample = (i) => arm.applyBoneTransform(i, point(i));
-    const nearest = (x, y) => {
+    const point = (i: number) => new Vector3().fromBufferAttribute(positions, i);
+    const sample = (i: number) => arm.applyBoneTransform(i, point(i));
+    const nearest = (x: number, y: number) => {
       let best = 0;
       for (let i = 0; i < positions.count / 2; i++) {
-        const distance = (j) =>
-          Math.hypot(positions.getX(j) - side * x, positions.getY(j) - y);
+        const distance = (j: number) => Math.hypot(positions.getX(j) - side * x, positions.getY(j) - y);
         if (distance(i) < distance(best)) best = i;
       }
       return best;

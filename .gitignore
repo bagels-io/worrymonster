@@ -26,5 +26,4 @@ npm-debug.log*
 
 # task cards and Claude sessions
 /.claude/worktrees/
-/dist/
 voice-test.mjs

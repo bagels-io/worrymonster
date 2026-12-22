@@ -1,7 +1,26 @@
-let model;
-export function setupVoice(input, mic, status, ctx, mute) {
-  let session;
-  function close(s) {
+import type { KaldiRecognizer, Model } from "vosk-browser";
+
+type Session = {
+  /** What was in the box before speaking. */
+  prefix: string;
+  stopping?: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  stream?: MediaStream;
+  rec?: KaldiRecognizer;
+  source?: MediaStreamAudioSourceNode;
+  node?: ScriptProcessorNode;
+};
+
+let model: Promise<Model> | null = null;
+export function setupVoice(
+  input: HTMLTextAreaElement,
+  mic: HTMLButtonElement,
+  status: HTMLOutputElement,
+  ctx: AudioContext,
+  mute: (listening: boolean) => void,
+) {
+  let session: Session | null = null;
+  function close(s: Session) {
     if (session !== s) return;
     session = null;
     clearTimeout(s.timer);
@@ -18,9 +37,11 @@ export function setupVoice(input, mic, status, ctx, mute) {
     const s = session;
     if (!s) return;
     if (!s.rec) return close(s);
-    s.stream.getTracks().forEach((track) => track.stop());
-    s.node.disconnect();
-    s.node.onaudioprocess = null;
+    s.stream?.getTracks().forEach((track) => track.stop());
+    if (s.node) {
+      s.node.disconnect();
+      s.node.onaudioprocess = null;
+    }
     s.stopping = true;
     s.rec.retrieveFinalResult();
     clearTimeout(s.timer);
@@ -31,7 +52,7 @@ export function setupVoice(input, mic, status, ctx, mute) {
       status.textContent = "";
       return stop();
     }
-    const s = (session = { prefix: input.value.trim() });
+    const s: Session = (session = { prefix: input.value.trim() });
     mic.setAttribute("aria-pressed", "true");
     mic.setAttribute("aria-label", "Stop voice input");
     input.readOnly = true;
@@ -39,9 +60,7 @@ export function setupVoice(input, mic, status, ctx, mute) {
     status.textContent = "Loading offline voice…";
     try {
       await ctx.resume();
-      model ??= import("vosk-browser").then((v) =>
-        v.createModel("/english.tar.gz", -1),
-      );
+      model ??= import("vosk-browser").then((v) => v.createModel("/english.tar.gz", -1));
       const engine = await model;
       if (session !== s) return;
       status.textContent = "Allow microphone access";
@@ -52,8 +71,8 @@ export function setupVoice(input, mic, status, ctx, mute) {
         s.stream.getTracks().forEach((t) => t.stop());
         return;
       }
-      s.rec = new engine.KaldiRecognizer(ctx.sampleRate);
-      const update = (text, final) => {
+      const rec = (s.rec = new engine.KaldiRecognizer(ctx.sampleRate));
+      const update = (text: string, final: boolean) => {
         if (session !== s) return;
         input.value = [s.prefix, text].filter(Boolean).join(" ").slice(0, 140);
         input.scrollTop = input.scrollHeight;
@@ -63,12 +82,16 @@ export function setupVoice(input, mic, status, ctx, mute) {
           close(s);
         }
       };
-      s.rec.on("result", (e) => update(e.result.text, true));
-      s.rec.on("partialresult", (e) => update(e.result.partial, false));
+      rec.on("result", (e) => {
+        if (e.event === "result") update(e.result.text, true);
+      });
+      rec.on("partialresult", (e) => {
+        if (e.event === "partialresult") update(e.result.partial, false);
+      });
       s.source = ctx.createMediaStreamSource(s.stream);
       s.node = ctx.createScriptProcessor(4096, 1, 1);
       s.node.onaudioprocess = (e) => {
-        if (session === s) s.rec.acceptWaveform(e.inputBuffer);
+        if (session === s) rec.acceptWaveform(e.inputBuffer);
       };
       s.source.connect(s.node).connect(ctx.destination);
       status.textContent = "Listening… Tap to stop";
@@ -80,10 +103,7 @@ export function setupVoice(input, mic, status, ctx, mute) {
       if (session !== s) return;
       if (!s.rec) model = null;
       close(s);
-      status.textContent =
-        e.name === "NotAllowedError"
-          ? "Microphone blocked"
-          : "Voice unavailable";
+      status.textContent = (e as Error).name === "NotAllowedError" ? "Microphone blocked" : "Voice unavailable";
     }
   };
   function cancel() {

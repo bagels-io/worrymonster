@@ -1,59 +1,71 @@
-import { cloudReady, roomEffects } from "./room.js";
-import { drawProps } from "./idle.js";
+// The whole scene: importing this module starts it (see src/components/start-monster.tsx).
+// It takes over the markup in src/app/page.tsx, so it only ever runs in the browser.
+import * as T from "three";
+import { drawProps } from "./idle";
+import { makeMonster } from "./monster";
+import replies from "./replies.json";
+import { cloudReady, roomEffects } from "./room";
+import { danger } from "./safety";
 import {
-  shuffleBag,
-  tickles,
-  meals,
   bursts,
   chewPhase,
   flight,
+  meals,
+  shuffleBag,
+  tickles,
   visitor,
-} from "./surprises.js";
+  type Burst,
+  type Meal,
+  type Tickle,
+} from "./surprises";
+import { setupVoice } from "./voice";
+
+type State = "sleep" | "idle" | "eat" | "happy" | "safe";
+type Bonus = "visitor" | "hearts" | "notes" | null;
+const sounds = ["crumple", "gulp", "chew", "burp", "giggle", "sparkle", "music"] as const;
+type Reply = `reply-${string}`;
+export type Sound = (typeof sounds)[number] | Reply;
+type Paper = {
+  mesh: T.Mesh<T.PlaneGeometry, T.MeshStandardMaterial>;
+  noteHeight: number;
+  rest: Float32Array;
+  ball: number[];
+};
+
 const pickTickle = shuffleBag(tickles),
   pickMeal = shuffleBag(meals),
   pickBurst = shuffleBag(bursts);
-const pickBonus = shuffleBag([
-  "visitor",
-  "hearts",
-  "notes",
-  null,
-  null,
-  null,
-  null,
-]);
-let tickle = "squeak",
-  meal = "bank",
-  burst = "fountain",
+const pickBonus = shuffleBag<Bonus>(["visitor", "hearts", "notes", null, null, null, null]);
+let tickle: Tickle = "squeak",
+  meal: Meal = "bank",
+  burst: Burst = "fountain",
   side = 1,
-  bonus = null,
+  bonus: Bonus = null,
   bonusTime = -10;
-import * as T from "three";
-import "@fontsource/fredoka/latin-600.css";
-import "@fontsource/fredoka/latin-700.css";
-import "@fontsource/nunito/latin-700.css";
-import "./style.css";
-import replies from "./replies.json";
 const pickReply = shuffleBag([...replies.keys()]);
-const $ = (s) => document.querySelector(s),
-  input = $("textarea"),
-  pet = $("#pet"),
-  body = document.body;
+const $ = <E extends Element = HTMLElement>(s: string) => document.querySelector<E>(s)!,
+  app = $("#app"),
+  input = $<HTMLTextAreaElement>("textarea"),
+  pet = $<HTMLButtonElement>("#pet");
+// next/font may rename the families, so read the names it gave them.
+const font = (name: "fredoka" | "nunito") =>
+  getComputedStyle(document.documentElement).getPropertyValue("--font-" + name);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-let state = "sleep",
+let state: State = "sleep",
   n = 0,
-  total = null,
+  total: number | null = null,
   start = 0,
   jig = -10,
-  pose = "",
+  pose: Parameters<typeof animate>[0] | "" = "",
   cut = -1,
-  paper,
+  paper: Paper | null = null,
   muted = false;
 // This visitor's own count: he grows a little with each of their first ten.
 try {
-  n = Math.max(0, parseInt(localStorage.getItem("eaten")) || 0);
+  n = Math.max(0, parseInt(localStorage.getItem("eaten") ?? "") || 0);
 } catch {}
 // Everyone's total, so it only ever goes up. The worry itself is never sent.
-function updateCount(value) {
+function updateCount(value: number) {
   if (!Number.isSafeInteger(value)) return;
   total = Math.max(total ?? 0, value);
   $("#count").textContent = total.toLocaleString("en-GB");
@@ -74,26 +86,16 @@ document.addEventListener("visibilitychange", () => {
 });
 const ctx = new AudioContext(),
   gain = ctx.createGain(),
-  buffers = {};
+  buffers: Partial<Record<Sound, AudioBuffer>> = {};
 gain.connect(ctx.destination);
-const voice = (i) => "reply-" + String(i + 1).padStart(2, "0");
+const voice = (i: number): Reply => `reply-${String(i + 1).padStart(2, "0")}`;
 const audioReady = Promise.allSettled(
-  [
-    "crumple",
-    "gulp",
-    "chew",
-    "burp",
-    "giggle",
-    "sparkle",
-    "music",
-    ...replies.map((_, i) => voice(i)),
-  ].map(async (name) => {
+  [...sounds, ...replies.map((_, i) => voice(i))].map(async (name) => {
     const response = await fetch("/audio/" + name + ".mp3");
-    if (response.ok)
-      buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
+    if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
   }),
 );
-let music;
+let music: AudioBufferSourceNode | undefined;
 // Queue the loop immediately. Some browsers suspend the context until a gesture.
 function unlockAudio() {
   if (ctx.state !== "running") ctx.resume().catch(() => {});
@@ -104,16 +106,12 @@ for (const event of ["pointerdown", "keydown", "touchend", "click"])
     passive: true,
   });
 unlockAudio();
-function play(name, rate = 1) {
-  if (
-    !buffers[name] ||
-    (state === "safe" && name !== "music") ||
-    (name === "music" && music)
-  )
-    return;
+function play(name: Sound, rate = 1) {
+  const buffer = buffers[name];
+  if (!buffer || (state === "safe" && name !== "music") || (name === "music" && music)) return;
   const s = ctx.createBufferSource(),
     vol = ctx.createGain();
-  s.buffer = buffers[name];
+  s.buffer = buffer;
   s.playbackRate.value = rate;
   if (name === "music") {
     music = s;
@@ -123,9 +121,8 @@ function play(name, rate = 1) {
   s.connect(vol).connect(gain);
   s.start();
 }
-import { setupVoice } from "./voice.js";
 let listening = false;
-const cancelVoice = setupVoice(input, $("#mic"), $("#status"), ctx, (v) => {
+const cancelVoice = setupVoice(input, $<HTMLButtonElement>("#mic"), $<HTMLOutputElement>("#status"), ctx, (v) => {
   listening = v;
   volume();
 });
@@ -135,25 +132,22 @@ function volume() {
 $("#sound").onclick = () => {
   muted = !muted;
   volume();
-  $("#waves").setAttribute(
-    "d",
-    muted ? "M16 9l6 6m0 -6l-6 6" : "M15 8q4 4 0 8M18 5q7 7 0 14",
-  );
+  $("#waves").setAttribute("d", muted ? "M16 9l6 6m0 -6l-6 6" : "M15 8q4 4 0 8M18 5q7 7 0 14");
 };
 const renderer = new T.WebGLRenderer({ antialias: true }),
   scene = new T.Scene(),
   cam = new T.PerspectiveCamera(45, 1, 1, 5000);
-body.prepend(renderer.domElement);
-function texture(w, h, draw) {
+app.prepend(renderer.domElement);
+function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  draw(c.getContext("2d"));
+  draw(c.getContext("2d")!);
   const t = new T.CanvasTexture(c);
   t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-function plane(map, z, segments = 1) {
+function plane(map: T.Texture | null, z: number, segments = 1) {
   const m = new T.Mesh(
     new T.PlaneGeometry(1, 1, segments, segments),
     new T.MeshBasicMaterial({
@@ -167,7 +161,6 @@ function plane(map, z, segments = 1) {
   scene.add(m);
   return m;
 }
-import { makeMonster } from "./monster.js";
 const { root: monster, animate, ready: monsterReady } = makeMonster(scene);
 const bg = plane(
   texture(1, 1, (c) => {
@@ -176,7 +169,7 @@ const bg = plane(
   }),
   -500,
 );
-const updateRoom = roomEffects(bg, play);
+const updateRoom = roomEffects(app, bg, play);
 const shadow = plane(
   texture(128, 128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -188,17 +181,14 @@ const shadow = plane(
   -1,
 );
 
-const contacts = [
-  plane(shadow.material.map, -0.5),
-  plane(shadow.material.map, -0.5),
-];
-let W,
-  H,
+const contacts = [plane(shadow.material.map, -0.5), plane(shadow.material.map, -0.5)];
+let W = 1,
+  H = 1,
   X = 0,
   Y = 0;
 function resize() {
-  W = body.clientWidth;
-  H = body.clientHeight;
+  W = app.clientWidth;
+  H = app.clientHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(W, H);
   cam.aspect = W / H;
@@ -211,10 +201,11 @@ onpointermove = (e) => {
   X = e.clientX / W - 0.5;
   Y = e.clientY / H - 0.5;
 };
-let homeTimer;
-function show(next) {
+let homeTimer: ReturnType<typeof setTimeout> | undefined;
+function show(next: State) {
   clearTimeout(homeTimer);
-  state = body.dataset.state = next;
+  state = next;
+  app.dataset.state = next;
   for (const [id, s] of Object.entries({
     wake: "sleep",
     note: "idle",
@@ -223,10 +214,7 @@ function show(next) {
   }))
     $("#" + id).hidden = s !== next;
   pet.disabled = ["eat", "safe"].includes(next);
-  pet.setAttribute(
-    "aria-label",
-    next === "sleep" ? "Tap to wake him" : "Tickle him",
-  );
+  pet.setAttribute("aria-label", next === "sleep" ? "Tap to wake him" : "Tickle him");
   volume();
 }
 function wake() {
@@ -244,13 +232,7 @@ pet.onclick = (event) => {
   const now = performance.now() / 1000;
   if (now - Math.max(jig, hatTap) < 0.42) return;
   const r = pet.getBoundingClientRect();
-  side = event.detail
-    ? event.clientX < r.left + r.width / 2
-      ? -1
-      : 1
-    : Math.random() < 0.5
-      ? -1
-      : 1;
+  side = event.detail ? (event.clientX < r.left + r.width / 2 ? -1 : 1) : Math.random() < 0.5 ? -1 : 1;
   bonusTime = now;
   bonus = pickBonus();
   if (
@@ -267,10 +249,7 @@ pet.onclick = (event) => {
   jig = now;
   hatTap = -10;
   tickle = pickTickle();
-  play(
-    "giggle",
-    { squeak: 1.16, sway: 0.91, hiccups: 1.06, flap: 1.12, shy: 0.96 }[tickle],
-  );
+  play("giggle", { squeak: 1.16, sway: 0.91, hiccups: 1.06, flap: 1.12, shy: 0.96 }[tickle]);
   if (tickle === "shy" && !bonus) bonus = "hearts";
   if (tickle === "flap" && !bonus) bonus = "notes";
 };
@@ -278,16 +257,8 @@ $("#again").onclick = $("#back").onclick = () => {
   show("idle");
   input.focus();
 };
-function danger(text) {
-  return /suicid|unalive|hurt(ing)? (myself|my self|someone)|harm(ing)? (myself|my self|someone)|kill(ing)? (myself|my self)|ending my life|end my own life|wish i could die|want to disappear|want to be dead|die by|going to die|can t stay safe|don t want to exist|don t want to be alive|no reason to live|can t do this anymore|being hit|beat(s|ing)? me|molest|violence|bully|self ?(harm|injur)|kill myself|end (it all|my life)|take my (own )?life|hurt myself|harm myself|cut(ting)? myself|overdos|want to die|wanna die|wish i (was|were) dead|don t want to (live|be here|wake up)|better off without me|can t go on|unsafe|danger|not safe|don t feel safe|scared to go home|abus|assault|raped|threaten|hitting me|hits me|hurting me|hurts me|hurt me|kill me|kill (him|her|someone|them)|\bkms\b/.test(
-    text
-      .toLowerCase()
-      .replace(/[^a-z]+/g, " ")
-      .replace(/\b(don|can)t\b/g, "$1 t"),
-  );
-}
-let events = [],
-  origin;
+let events: [number, Sound][] = [],
+  origin = 0;
 $("#feed").onclick = () => {
   cancelVoice();
   bonus = null;
@@ -301,25 +272,24 @@ $("#feed").onclick = () => {
   }
   const r = $("#note").getBoundingClientRect();
   origin = H / 2 - r.y - r.height / 2;
-  paper = plane(
+  const sheet = plane(
     texture(840, 300, (c) => {
       c.fillStyle = "#fff9e9";
       c.fillRect(0, 0, 840, 300);
       c.fillStyle = "#e7dece";
       for (let y = 58; y < 300; y += 46) c.fillRect(0, y, 840, 2);
-      c.font = "bold 34px Nunito";
+      c.font = "bold 34px " + font("nunito");
       c.fillStyle = "#483452";
       Array.from(text.replace(/\s/g, " "))
         .join("")
-        .match(/.{1,28}/gu)
+        .match(/.{1,28}/gu)!
         .forEach((l, i) => c.fillText(l, 30, 50 + i * 46, 780));
     }),
     3,
     32,
   );
-  paper.noteHeight = r.height;
-  const stock = paper.material;
-  paper.material = new T.MeshStandardMaterial({
+  const stock = sheet.material;
+  const material = new T.MeshStandardMaterial({
     map: stock.map,
     roughness: 0.95,
     flatShading: true,
@@ -327,22 +297,18 @@ $("#feed").onclick = () => {
     side: T.DoubleSide,
   });
   stock.dispose();
-  paper.frustumCulled = false;
-  const a = paper.geometry.attributes.position;
-  paper.geometry.setAttribute(
-    "color",
-    new T.BufferAttribute(new Float32Array(a.count * 3).fill(1), 3),
-  );
-  paper.rest = a.array.slice();
-  paper.ball = Array.from(paper.rest, (_, i) => {
-    let j = i - (i % 3),
-      u = paper.rest[j] * 6.28,
-      v = paper.rest[j + 1] * 3.14;
-    return (
-      (0.44 + Math.random() * 0.12) *
-      [Math.sin(u) * Math.cos(v), Math.sin(v), Math.cos(u) * Math.cos(v)][i % 3]
-    );
+  const mesh: Paper["mesh"] = Object.assign(sheet as T.Mesh<T.PlaneGeometry>, { material });
+  mesh.frustumCulled = false;
+  const a = mesh.geometry.attributes.position;
+  mesh.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(a.count * 3).fill(1), 3));
+  const rest = Float32Array.from(a.array);
+  const ball = Array.from(rest, (_, i) => {
+    const j = i - (i % 3),
+      u = rest[j] * 6.28,
+      v = rest[j + 1] * 3.14;
+    return (0.44 + Math.random() * 0.12) * [Math.sin(u) * Math.cos(v), Math.sin(v), Math.cos(u) * Math.cos(v)][i % 3];
   });
+  paper = { mesh, rest, ball, noteHeight: r.height };
   meal = pickMeal();
   burst = pickBurst();
   side = Math.random() < 0.5 ? -1 : 1;
@@ -363,7 +329,7 @@ $("#feed").onclick = () => {
 function finish() {
   n++;
   try {
-    localStorage.setItem("eaten", n);
+    localStorage.setItem("eaten", String(n));
   } catch {}
   if (total !== null) updateCount(total + 1);
   syncCount("POST");
@@ -394,12 +360,11 @@ function finish() {
   );
 }
 const rand = Math.random,
-  clamp = (x) => Math.min(1, Math.max(0, x));
+  clamp = (x: number) => Math.min(1, Math.max(0, x));
 const bits = Array.from({ length: 58 }, (_, i) => {
   const m = plane(
     texture(64, 64, (c) => {
-      c.fillStyle =
-        i < 40 ? "#fff6cd" : ["#ff9bba", "#ffe581", "#95e7eb"][i % 3];
+      c.fillStyle = i < 40 ? "#fff6cd" : ["#ff9bba", "#ffe581", "#95e7eb"][i % 3];
       c.font = "56px Arial";
       c.fillText(i < 20 ? "•" : i < 40 ? "▪" : i % 2 ? "♥" : "★", 3, 50);
     }),
@@ -412,8 +377,8 @@ const idleLayer = plane(
   texture(640, 640, () => {}),
   14,
 );
-idleLayer.material.map.generateMipmaps = false;
-idleLayer.material.map.minFilter = T.LinearFilter;
+idleLayer.material.map!.generateMipmaps = false;
+idleLayer.material.map!.minFilter = T.LinearFilter;
 const butterfly = plane(
   texture(128, 128, (c) => {
     const light = c.createRadialGradient(64, 64, 2, 64, 64, 63);
@@ -451,12 +416,12 @@ const extras = Array.from({ length: 8 }, (_, i) =>
 );
 let base = 0,
   size = 0;
-function drawFrame(ms) {
+function drawFrame(ms: number) {
   const still = reduced.matches,
     t = ms / 1000,
     u = state === "eat" ? t - start : -1;
   while (events.length && events[0][0] <= u) {
-    const name = events.shift()[1];
+    const name = events.shift()![1];
     play(
       name,
       name === "burp"
@@ -467,7 +432,7 @@ function drawFrame(ms) {
     );
   }
   if (u >= 4.7) finish();
-  const next =
+  const next: Parameters<typeof animate>[0] =
     state === "eat"
       ? u < 0.8
         ? "idle"
@@ -486,33 +451,20 @@ function drawFrame(ms) {
   if (still || listening || state === "safe" || t - typed < 0.25) bonus = null;
   const guest = bonus === "visitor" ? visitor(t - bonusTime) : null;
   const phase = chewPhase(meal, u);
-  const [trackX, trackY] = flight(
-    meal,
-    still ? 0 : clamp((u - 0.8) / 0.6),
+  const [trackX, trackY] = flight(meal, still ? 0 : clamp((u - 0.8) / 0.6), side);
+  const props = animate(pose, t, u, X, Y, still || state === "safe" || (u >= 3.2 && u < 3.7), jig, {
+    guest,
+    phase,
+    trackX,
+    trackY,
+    tickle,
     side,
-  );
-  const props = animate(
-    pose,
-    t,
-    u,
-    X,
-    Y,
-    still || state === "safe" || (u >= 3.2 && u < 3.7),
-    jig,
-    {
-      guest,
-      phase,
-      trackX,
-      trackY,
-      tickle,
-      side,
-      meal,
-      burst,
-      hatTap,
-      typing: typed > jig && t - typed < 1.6,
-      listening,
-    },
-  );
+    meal,
+    burst,
+    hatTap,
+    typing: typed > jig && t - typed < 1.6,
+    listening,
+  });
   const sleeping = state === "sleep",
     pause = u >= 3.2 && u < 3.7;
   const floor = sleeping
@@ -521,18 +473,12 @@ function drawFrame(ms) {
       ? Math.min(H * 0.76, H * 0.91 - 188)
       : Math.min(H * 0.795, H * 0.95 - 134);
   const target =
-    Math.min(
-      W * 0.795,
-      (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77,
-      450,
-    ) *
-    (1 + 0.03 * Math.min(n, 10));
+    Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) * (1 + 0.03 * Math.min(n, 10));
   const ease = still || !size ? 1 : 0.15;
   size += (target - size) * ease;
   base += (H / 2 - floor - base) * ease;
   const mouth = base + size * 0.55;
-  const bounce =
-    u >= 1.4 && u < 3.2 ? 0.075 * Math.sin(phase * 2 * Math.PI) : 0;
+  const bounce = u >= 1.4 && u < 3.2 ? 0.075 * Math.sin(phase * 2 * Math.PI) : 0;
   const s =
     still || pause
       ? 0
@@ -540,28 +486,17 @@ function drawFrame(ms) {
         0.019 * Math.sin(t * 2) +
         0.025 * Math.sin((t - jig) * 27) * clamp(1 - (t - jig)) -
         0.12 * Math.sin(Math.PI * clamp((t - cut) * 10));
-  monster.scale.set(
-    (size * (1 - s * 0.6)) / 100,
-    (size * (1 + s)) / 100,
-    size / 100,
-  );
+  monster.scale.set((size * (1 - s * 0.6)) / 100, (size * (1 + s)) / 100, size / 100);
   // Keep both soles planted. Correct for their depth in perspective instead
   // of rotating the entire character around the centre of the rug.
   const standing = monster.userData.standing || 0;
   const soleDepth = -size * 0.14;
-  monster.position.y =
-    base +
-    (base - cam.position.y) * (-soleDepth / cam.position.z) -
-    size * 0.013;
+  monster.position.y = base + (base - cam.position.y) * (-soleDepth / cam.position.z) - size * 0.013;
   const depthOffset = -0.37 * size;
   const spread = 1 - depthOffset / cam.position.z;
   shadow.position.z = depthOffset;
   shadow.position.y = (base + size * 0.023) * spread;
-  shadow.scale.set(
-    size * (1.04 - 0.2 * standing) * spread,
-    size * 0.14 * spread,
-    1,
-  );
+  shadow.scale.set(size * (1.04 - 0.2 * standing) * spread, size * 0.14 * spread, 1);
   contacts.forEach((m, i) => {
     m.position.set(
       (i ? 1 : -1) * size * spread * (0.206 - standing * 0.05) * (1 - s * 0.6),
@@ -578,29 +513,26 @@ function drawFrame(ms) {
   // The rug centre sits 86% down the original room. Project it to the seat.
   const depth = 1 + 500 / cam.position.z;
   const roomHeight = (H / 2 - base + 14) / 0.86;
-  bg.scale.set(
-    Math.max(W + 32, (roomHeight * 16) / 9) * depth,
-    roomHeight * 2 * depth,
-    1,
-  );
+  bg.scale.set(Math.max(W + 32, (roomHeight * 16) / 9) * depth, roomHeight * 2 * depth, 1);
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
   const shake = still ? 0 : clamp(1 - (u - 3.7) * 3) * (u >= 3.7 ? 9 : 0);
   cam.position.x = shake * Math.sin(t * 100);
   cam.position.y = shake * Math.cos(t * 120);
   if (paper) {
+    const { mesh } = paper;
     if (u >= 1.4) {
-      scene.remove(paper);
-      paper.geometry.dispose();
-      paper.material.map.dispose();
-      paper.material.dispose();
+      scene.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.map?.dispose();
+      mesh.material.dispose();
       paper = null;
     } else {
-      const smooth = (q) => clamp(q) ** 2 * (3 - 2 * clamp(q));
+      const smooth = (q: number) => clamp(q) ** 2 * (3 - 2 * clamp(q));
       const lift = still ? 0 : smooth(u / 0.34),
         k = still ? 0 : smooth((u - 0.3) / 0.5),
         f = still ? 0 : clamp((u - 0.8) / 0.6);
       const fold = Math.sin(k * Math.PI);
-      const a = paper.geometry.attributes.position;
+      const a = mesh.geometry.attributes.position;
       const w = W * 0.94 * (1 - 0.27 * lift),
         diameter = Math.min(72, size * 0.24);
       for (let i = 0; i < a.count; i++) {
@@ -608,44 +540,32 @@ function drawFrame(ms) {
           x = paper.rest[j],
           y = paper.rest[j + 1];
         const gather = smooth((k - 0.12 + 0.24 * Math.abs(x)) / 0.88);
-        const radius = Math.hypot(
-          paper.ball[j],
-          paper.ball[j + 1],
-          paper.ball[j + 2],
-        );
+        const radius = Math.hypot(paper.ball[j], paper.ball[j + 1], paper.ball[j + 2]);
         const shade = 1 - gather * Math.max(0, 0.56 - radius) * 4;
-        paper.geometry.attributes.color.setXYZ(
-          i,
-          shade,
-          shade,
-          shade + 0.07 * gather,
-        );
+        mesh.geometry.attributes.color.setXYZ(i, shade, shade, shade + 0.07 * gather);
         const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
         const sheet = [
           x * w * (1 - 0.46 * fold),
           y * paper.noteHeight * (1 - 0.2 * fold),
           ridge * 31 + lift * 16 * (x * x + y * y),
         ];
-        for (let h = 0; h < 3; h++)
-          a.array[j + h] =
-            sheet[h] * (1 - gather) + diameter * paper.ball[j + h] * gather;
+        for (let h = 0; h < 3; h++) a.array[j + h] = sheet[h] * (1 - gather) + diameter * paper.ball[j + h] * gather;
       }
       a.needsUpdate = true;
-      paper.geometry.attributes.color.needsUpdate = true;
-      paper.geometry.computeVertexNormals();
+      mesh.geometry.attributes.color.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
       const bite = smooth((f - 0.8) / 0.2),
         arc = Math.sin(Math.PI * f);
       const launch = origin + lift * 46 - 18 * k;
       const z = still ? 3 : 25 + arc * 44;
       const projection = 1 - z / cam.position.z;
-      paper.scale.setScalar((1 - bite) * projection);
-      paper.position.set(
+      mesh.scale.setScalar((1 - bite) * projection);
+      mesh.position.set(
         projection * size * ((still ? 0 : trackX) - 0.065 * fold),
-        projection *
-          (launch * (1 - f) + mouth * f + (still ? 0 : trackY * size)),
+        projection * (launch * (1 - f) + mouth * f + (still ? 0 : trackY * size)),
         z,
       );
-      paper.rotation.set(
+      mesh.rotation.set(
         lift * 0.22 + f * 4.2,
         k * 2.4 + f * 3,
         -lift * 0.07 + fold * 0.26 - side * f * (meal === "zigzag" ? 8 : 4.8),
@@ -653,9 +573,9 @@ function drawFrame(ms) {
     }
   }
   idleLayer.visible = !!props?.length;
-  if (idleLayer.visible) {
-    const map = idleLayer.material.map;
-    drawProps(map.image.getContext("2d"), props);
+  if (props?.length) {
+    const map = idleLayer.material.map as T.CanvasTexture;
+    drawProps(map.image.getContext("2d")!, props);
     map.needsUpdate = true;
     idleLayer.position.y = base + (size * 248) / 480;
     idleLayer.scale.setScalar((size * 640) / 480);
@@ -663,11 +583,7 @@ function drawFrame(ms) {
   butterfly.visible = !!guest;
   if (guest) {
     butterfly.position.set(guest.x * size, base + guest.y * size, 10);
-    butterfly.scale.set(
-      guest.scale * (50 + 26 * Math.cos(t * 30)),
-      guest.scale * 72,
-      1,
-    );
+    butterfly.scale.set(guest.scale * (50 + 26 * Math.cos(t * 30)), guest.scale * 72, 1);
     butterfly.rotation.z = 0.42 * Math.sin(t * 6);
   }
   extras.forEach((m, i) => {
@@ -675,35 +591,19 @@ function drawFrame(ms) {
       f = (t - bonusTime - 0.16 - j * 0.15) / 1.07;
     m.visible = bonus === (i < 4 ? "hearts" : "notes") && f > 0 && f < 1;
     if (!m.visible) return;
-    m.position.set(
-      (j % 2 ? 1 : -1) * size * (0.27 + 0.11 * Math.sin(f * 4 + j)),
-      base + size * (0.62 + 0.55 * f),
-      10,
-    );
+    m.position.set((j % 2 ? 1 : -1) * size * (0.27 + 0.11 * Math.sin(f * 4 + j)), base + size * (0.62 + 0.55 * f), 10);
     m.scale.setScalar((26 + j * 4) * Math.sin(Math.PI * f) ** 0.45);
     m.rotation.z = 0.25 * Math.sin(f * 6 + j);
   });
   bits.forEach(({ m, x, y }, i) => {
     const dust = i < 20,
       crumb = i < 40;
-    const f = dust
-      ? (y + t * 0.035) % 1
-      : crumb
-        ? phase - Math.floor((i - 20) / 4)
-        : (u - 3.7 - 0.15 * x) / 0.84;
-    m.visible =
-      !still &&
-      !pause &&
-      state !== "safe" &&
-      (dust || u >= 1.4) &&
-      f >= 0 &&
-      f < 1;
+    const f = dust ? (y + t * 0.035) % 1 : crumb ? phase - Math.floor((i - 20) / 4) : (u - 3.7 - 0.15 * x) / 0.84;
+    m.visible = !still && !pause && state !== "safe" && (dust || u >= 1.4) && f >= 0 && f < 1;
     if (!m.visible) return;
     m.position.set(
       dust ? (x - 0.5) * W : (x - 0.5) * size * f * 1.6,
-      dust
-        ? (f - 0.5) * H
-        : mouth + size * f * (crumb ? y * 0.5 - f * 0.6 : y + 0.25 - f * 0.4),
+      dust ? (f - 0.5) * H : mouth + size * f * (crumb ? y * 0.5 - f * 0.6 : y + 0.25 - f * 0.4),
       5,
     );
     if (!crumb) {
@@ -713,19 +613,14 @@ function drawFrame(ms) {
         m.position.x = r * 16 * Math.sin(angle) ** 3;
         m.position.y =
           mouth +
-          r *
-            (13 * Math.cos(angle) -
-              5 * Math.cos(2 * angle) -
-              2 * Math.cos(3 * angle) -
-              Math.cos(4 * angle)) +
+          r * (13 * Math.cos(angle) - 5 * Math.cos(2 * angle) - 2 * Math.cos(3 * angle) - Math.cos(4 * angle)) +
           size * f * 0.35;
       } else if (burst === "halo") {
         m.position.x = size * 0.46 * f * Math.cos(angle);
         m.position.y = mouth + size * f * (0.62 + 0.16 * Math.sin(angle));
       } else if (burst === "spiral") {
         m.position.x = size * f * 0.5 * Math.cos(angle + f * 5);
-        m.position.y =
-          mouth + size * f * (0.54 + 0.45 * Math.sin(angle + f * 5));
+        m.position.y = mouth + size * f * (0.54 + 0.45 * Math.sin(angle + f * 5));
       }
     }
     m.material.opacity = dust ? 0.45 * Math.sin(f * Math.PI) : 1 - f * f;
@@ -767,13 +662,13 @@ async function loadRoom() {
 async function startApp() {
   const loading = $("#loading");
   const retry = setTimeout(() => {
-    loading.querySelector("span").textContent = "Still loading…";
+    loading.querySelector("span")!.textContent = "Still loading…";
     const button = document.createElement("button");
     button.textContent = "Try again";
     button.onclick = () => location.reload();
     loading.append(button);
   }, 15000);
-  const logo = $("h1 img");
+  const logo = $<HTMLImageElement>("h1 img");
   await Promise.allSettled([
     monsterReady,
     loadRoom(),
@@ -782,16 +677,17 @@ async function startApp() {
     logo.decode().catch(() => {
       $("h1").textContent = "Worry Monster";
     }),
-    document.fonts.load("600 20px Fredoka"),
-    document.fonts.load("700 16px Nunito"),
+    document.fonts.load("600 20px " + font("fredoka")),
+    document.fonts.load("700 16px " + font("nunito")),
   ]);
   await document.fonts.ready;
   // Draw the sleeping pose behind the splash before revealing any controls.
   resize();
   drawFrame(performance.now());
   clearTimeout(retry);
-  delete body.dataset.loading;
-  loading.remove();
+  delete app.dataset.loading;
+  // Hidden, not removed: React put it there.
+  loading.hidden = true;
   play("music");
   renderer.setAnimationLoop(drawFrame);
 }
@@ -800,7 +696,7 @@ startApp();
 const help = $("#help"),
   wrap = $("#helpWrap");
 let pinned = false;
-function describe(show, sticky = false) {
+function describe(show: boolean, sticky = false) {
   pinned = sticky;
   $("#about").hidden = !show;
   help.setAttribute("aria-expanded", String(show));
@@ -817,7 +713,7 @@ help.onfocus = () => {
 help.onblur = () => describe(false);
 help.onclick = () => describe(!pinned, !pinned);
 document.addEventListener("pointerdown", (e) => {
-  if (!wrap.contains(e.target)) describe(false);
+  if (!wrap.contains(e.target as Node)) describe(false);
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") describe(false);

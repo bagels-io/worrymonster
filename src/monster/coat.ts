@@ -1,3 +1,5 @@
+import type { Material, WebGLProgramParametersWithUniforms } from "three";
+
 // Local motion fields in the same coordinate system as the sculpt.
 // Move the coat independently of the eyes, leather, paws and brim.
 export function coatMotion() {
@@ -13,9 +15,9 @@ export function coatMotion() {
     swing: { value: 0 },
     toes: { value: 0 },
   };
-  function apply(material, region) {
+  function apply(material: Material, region: "head" | "torso" | "arm") {
     material.customProgramCacheKey = () => region;
-    material.onBeforeCompile = (shader) => {
+    material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader =
         `

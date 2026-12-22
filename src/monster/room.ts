@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { Sound } from "./main";
 
 // Coordinates use the artwork's 900-unit design width. The overlay shares
 // the room plane's transform, including the extension below the floor.
@@ -63,7 +64,7 @@ const windows = [
 ];
 const cloud = new Image();
 cloud.src = "/img/cloud.png";
-function drift(c, { left, clouds }, clock) {
+function drift(c: CanvasRenderingContext2D, { left, clouds }: (typeof windows)[number], clock: number) {
   if (!cloud.naturalWidth) return;
   for (const [x, y, size, speed] of clouds) {
     const w = (cloud.naturalWidth / 1.493) * size,
@@ -72,42 +73,37 @@ function drift(c, { left, clouds }, clock) {
     const start = left - w / 2 - 6,
       span = 107 + w + 12;
     const at = start + ((((x - start + clock * speed) % span) + span) % span);
-    c.drawImage(
-      cloud,
-      at - w / 2,
-      y - h / 2 + Math.sin(clock * 0.35 + x) * 1.2,
-      w,
-      h,
-    );
+    c.drawImage(cloud, at - w / 2, y - h / 2 + Math.sin(clock * 0.35 + x) * 1.2, w, h);
   }
 }
-const clamp = (x) => Math.max(0, Math.min(1, x));
-const brightness = (age, duration) =>
+const clamp = (x: number) => Math.max(0, Math.min(1, x));
+const brightness = (age: number, duration: number) =>
   age < 0 || age > duration ? 0 : Math.sin((Math.PI * age) / duration);
-const glows = new Map();
-function glow(c, x, y, r, strength, color = "255,192,88") {
+const glows = new Map<string, HTMLCanvasElement>();
+function glow(c: CanvasRenderingContext2D, x: number, y: number, r: number, strength: number, color = "255,192,88") {
   if (strength <= 0) return;
-  if (!glows.has(color)) {
-    const tile = document.createElement("canvas");
+  let tile = glows.get(color);
+  if (!tile) {
+    tile = document.createElement("canvas");
     tile.width = tile.height = 128;
-    const ctx = tile.getContext("2d"),
+    const ctx = tile.getContext("2d")!,
       g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
     for (const [stop, alpha] of [
       [0, 1],
       [0.16, 0.62],
       [0.5, 0.17],
       [1, 0],
-    ])
+    ] as const)
       g.addColorStop(stop, "rgba(" + color + "," + alpha + ")");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 128);
     glows.set(color, tile);
   }
   c.globalAlpha = clamp(strength);
-  c.drawImage(glows.get(color), x - r, y - r, r * 2, r * 2);
+  c.drawImage(tile, x - r, y - r, r * 2, r * 2);
   c.globalAlpha = 1;
 }
-function meteor(c, f, offset, reverse) {
+function meteor(c: CanvasRenderingContext2D, f: number, offset: number, reverse: boolean) {
   if (f <= 0 || f >= 1) return;
   c.save();
   c.translate(reverse ? 460 : 345, 99 + offset);
@@ -132,11 +128,21 @@ function meteor(c, f, offset, reverse) {
   c.restore();
 }
 export const cloudReady = cloud.decode();
-export function roomEffects(bg, play) {
+type Frame = {
+  petSize: number;
+  W: number;
+  H: number;
+  cam: T.Camera;
+  t: number;
+  still: boolean;
+  blocked: boolean;
+  quiet: boolean;
+};
+export function roomEffects(app: HTMLElement, bg: T.Mesh, play: (name: Sound, rate?: number) => void) {
   const canvas = document.createElement("canvas");
   canvas.width = 1440;
   canvas.height = 576;
-  const c = canvas.getContext("2d");
+  const c = canvas.getContext("2d")!;
   c.scale(1.6, 1.6);
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
@@ -151,7 +157,7 @@ export function roomEffects(bg, play) {
   bg.add(layer);
   const wrap = document.createElement("div");
   wrap.id = "room-controls";
-  document.body.prepend(wrap);
+  app.prepend(wrap);
   let shower = -50,
     chase = -50,
     lit = false,
@@ -161,8 +167,8 @@ export function roomEffects(bg, play) {
     last = -1,
     clock = 0,
     refresh = true;
-  const lights = [];
-  function control(label, x, y, w, h, fn) {
+  const lights: { button: HTMLButtonElement; x: number; y: number; w: number; h: number }[] = [];
+  function control(label: string, x: number, y: number, w: number, h: number, fn: (button: HTMLButtonElement) => void) {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("aria-label", label);
@@ -195,7 +201,7 @@ export function roomEffects(bg, play) {
     b.setAttribute("aria-pressed", String(lit));
   }).setAttribute("aria-pressed", "false");
   let previous = 0;
-  return ({ W, H, cam, t, still, blocked, quiet, petSize }) => {
+  return ({ W, H, cam, t, still, blocked, quiet, petSize }: Frame) => {
     const dt = previous ? Math.min(0.1, t - previous) : 0;
     previous = t;
     const scale = 1 / (1 + 500 / cam.position.z);
@@ -240,38 +246,18 @@ export function roomEffects(bg, play) {
       if (!i) c.translate(-257, -12);
       if (!still) {
         if (which === i) meteor(c, (clock - shoot) / 1.17, 4, false);
-        for (let j = 0; j < 4; j++)
-          meteor(c, (clock - shower - j * 0.4) / 1.06, j * 15, i === 0);
+        for (let j = 0; j < 4; j++) meteor(c, (clock - shower - j * 0.4) / 1.06, j * 15, i === 0);
       }
       c.restore();
     }
     c.globalCompositeOperation = "lighter";
     const moon = still ? 0 : brightness(clock - shower, 2.75);
-    glow(
-      c,
-      430,
-      130,
-      46,
-      0.11 + moon * 0.55 + 0.055 * Math.sin(clock * 1.45),
-      "255,236,173",
-    );
+    glow(c, 430, 130, 46, 0.11 + moon * 0.55 + 0.055 * Math.sin(clock * 1.45), "255,236,173");
     for (const [i, [x, y]] of bulbs.entries()) {
       const pulse = still ? 0 : brightness(clock - chase - i * 0.054, 0.72);
-      glow(
-        c,
-        x,
-        y,
-        13 + 8 * pulse,
-        0.16 + 0.13 * Math.sin(clock * 1.4 + i * 1.3) + pulse * 0.75,
-      );
+      glow(c, x, y, 13 + 8 * pulse, 0.16 + 0.13 * Math.sin(clock * 1.4 + i * 1.3) + pulse * 0.75);
     }
-    glow(
-      c,
-      420,
-      309,
-      32,
-      0.15 + 0.032 * Math.sin(clock * 5) + 0.016 * Math.sin(clock * 11),
-    );
+    glow(c, 420, 309, 32, 0.15 + 0.032 * Math.sin(clock * 5) + 0.016 * Math.sin(clock * 11));
     if (lit) {
       glow(c, 670, 162, 51, 0.42, "161,193,255");
       for (const [x, y] of [

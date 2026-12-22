@@ -2,18 +2,20 @@ import * as T from "three";
 
 // Sculpt in the reference camera's coordinates. Each lobe is an ellipsoid
 // [centre x, centre y, centre depth, horizontal, vertical, depth radii, roll].
-const lobe = ([cx, cy, cz, w, h, d, roll = 0]) => {
+type Lobe = [cx: number, cy: number, cz: number, w: number, h: number, d: number, roll?: number];
+type Triple = [number, number, number];
+const lobe = ([cx, cy, cz, w, h, d, roll = 0]: Lobe) => {
   const c = Math.cos(roll),
     s = Math.sin(roll);
-  return (x, y) => {
+  return (x: number, y: number) => {
     const u = ((x - cx) * c + (y - cy) * s) / w,
       v = ((y - cy) * c - (x - cx) * s) / h;
     return cz + d * Math.sqrt(Math.max(0, 1 - u * u - v * v));
   };
 };
-function field(lobes) {
+function field(lobes: Lobe[]) {
   const shapes = lobes.map(lobe);
-  return (x, y) => {
+  return (x: number, y: number) => {
     let z = 0;
     for (const shape of shapes) {
       const a = shape(x, y),
@@ -23,14 +25,14 @@ function field(lobes) {
     return z;
   };
 }
-export const skull = [
+export const skull: Lobe[] = [
   [515, 438, 0, 208, 172, 151],
   [515, 499, 0, 176, 116, 149],
   [515, 465, 0, 64, 51, 166],
   [514, 537, 0, 113, 77, 147],
   [578, 280, 0, 66, 56, 117, 0.25],
   [574, 297, 0, 98, 16, 124, 0.25],
-  ...[-1, 1].flatMap((d) => [
+  ...[-1, 1].flatMap((d): Lobe[] => [
     [515 + 109 * d, 516, 0, 96, 84, 148, d * 0.28],
     [515 + 83 * d, 438, 0, 48, 48, 149],
     [515 + 76 * d, 384, 0, 96, 58, 143, d * 0.16],
@@ -39,26 +41,19 @@ export const skull = [
     [515 + 184 * d, 304, 0, 28, 59, 43, d * 0.22],
   ]),
 ];
-export const torso = [
+export const torso: Lobe[] = [
   [510, 706, 0, 222, 162, 146],
   [515, 703, 0, 147, 130, 163],
   [343, 710, 0, 61, 54, 179, 0.36],
   [346, 683, 0, 54, 30, 183, 0.3],
   [515, 645, 0, 181, 11, 166, -0.43],
-  ...[-1, 1].flatMap((d) => [
+  ...[-1, 1].flatMap((d): Lobe[] => [
     [511 + 132 * d, 829, 0, 78, 66, 174],
     [511 + 144 * d, 845, 0, 53, 49, 191],
-    ...[-1, 0, 1].map((k) => [
-      511 + 144 * d + k * 29,
-      811 + Math.abs(k) * 11,
-      0,
-      23,
-      23,
-      193,
-    ]),
+    ...[-1, 0, 1].map((k): Lobe => [511 + 144 * d + k * 29, 811 + Math.abs(k) * 11, 0, 23, 23, 193]),
   ]),
 ];
-export function limb(d) {
+export function limb(d: number): Lobe[] {
   return [
     [512 + d * 176, 643, 0, 67, 115, 98, -d * 0.64],
     [512 + d * 240, 696, 0, 46, 50, 88],
@@ -68,24 +63,24 @@ export function limb(d) {
 
 // Generate paired front/back surfaces, connected at the contour. Keep the
 // UVs in the capture frame so fur and fabric stay attached to the joints.
-export function sculpt(
-  parent,
-  bounds,
-  pivot,
-  lobes,
-  material,
+export function sculpt<M extends T.Mesh = T.Mesh>(
+  parent: T.Object3D,
+  bounds: [number, number, number, number],
+  pivot: Triple,
+  lobes: Lobe[],
+  material: T.Material,
   step = 5,
-  Mesh = T.Mesh,
+  Mesh: new (geometry: T.BufferGeometry, material: T.Material) => M = T.Mesh as never,
 ) {
   const [x0, y0, x1, y1] = bounds,
     [px, py, pz] = pivot;
   const nx = Math.ceil((x1 - x0) / step),
     ny = Math.ceil((y1 - y0) / step);
   const depth = field(lobes),
-    positions = [],
-    uv = [],
-    index = [],
-    weights = [];
+    positions: number[] = [],
+    uv: number[] = [],
+    index: number[] = [],
+    weights: number[] = [];
   for (let face = 0; face < 2; face++) {
     for (let j = 0; j <= ny; j++)
       for (let i = 0; i <= nx; i++) {
@@ -97,16 +92,11 @@ export function sculpt(
         weights.push(x, y, z);
         const a = positions.length / 3 - 1,
           b = a - nx - 1;
-        if (i && j)
-          index.push(
-            ...(face
-              ? [b - 1, b, a, a, a - 1, b - 1]
-              : [b - 1, a - 1, a, a, b, b - 1]),
-          );
+        if (i && j) index.push(...(face ? [b - 1, b, a, a, a - 1, b - 1] : [b - 1, a - 1, a, a, b, b - 1]));
       }
   }
   const count = positions.length / 6;
-  function join(a, b) {
+  function join(a: number, b: number) {
     index.push(a, b, b + count, b + count, a + count, a);
   }
   for (let i = 0; i < nx; i++) {
@@ -132,7 +122,7 @@ export function sculpt(
 
 // Bind in shoulder-local coordinates before the character is scaled or posed.
 // Both surfaces use the same rest-axis distance so the fur stays continuous.
-export function sculptArm(parent, d, material) {
+export function sculptArm(parent: T.Object3D, d: number, material: T.Material) {
   const arm = sculpt(
     parent,
     d < 0 ? [155, 500, 410, 786] : [615, 500, 869, 786],

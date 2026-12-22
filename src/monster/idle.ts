@@ -1,4 +1,4 @@
-import { pulse, shuffleBag } from "./surprises.js";
+import { pulse, shuffleBag } from "./surprises";
 export const gestures = [
   "stand",
   "rub",
@@ -13,12 +13,14 @@ export const gestures = [
   "comet",
   "listen",
   "hum",
-];
-export const chooseIdle = () =>
-  shuffleBag([...gestures, "tip", "stretch", "curious", "wave"]);
+] as const;
+export type Gesture = (typeof gestures)[number] | "tip" | "stretch" | "curious" | "wave";
+export type Face = "sleep" | "idle" | "open" | "chew" | "burp" | "happy" | "laugh" | "yawn";
+export type Prop = { symbol: string; x: number; y: number; size: number; opacity: number; rotation: number };
+export const chooseIdle = () => shuffleBag<Gesture>([...gestures, "tip", "stretch", "curious", "wave"]);
 export function sleepYawnClock(random = Math.random) {
-  let next, started;
-  return (enabled, time) => {
+  let next: number | undefined, started: number | undefined;
+  return (enabled: boolean, time: number) => {
     if (!enabled) {
       next = started = undefined;
       return null;
@@ -32,7 +34,7 @@ export function sleepYawnClock(random = Math.random) {
   };
 }
 
-export function gesture(name, t) {
+export function gesture(name: Gesture | null, t: number) {
   const pose = {
     stand: 0,
     brace: 0,
@@ -47,28 +49,24 @@ export function gesture(name, t) {
     arm: 0,
     toes: 0,
     wind: 0,
-    props: [],
+    props: [] as Prop[],
+    face: undefined as Face | undefined,
   };
   if (t < 0 || t > 4) return pose;
-  const wave = (start, duration) => pulse(t - start, duration);
-  const prop = (symbol, x, y, size, opacity = 1, rotation = 0) =>
+  const wave = (start: number, duration: number) => pulse(t - start, duration);
+  const prop = (symbol: string, x: number, y: number, size: number, opacity = 1, rotation = 0) =>
     pose.props.push({ symbol, x, y, size, opacity, rotation });
   const arc = wave(0, 3),
     s = Math.sin(t * 7);
   switch (name) {
     case "stand": {
-      const rise = Math.min(
-        1,
-        Math.max(0, (t - 0.38) / 0.81),
-        Math.max(0, (3.96 - t) / 0.78),
-      );
+      const rise = Math.min(1, Math.max(0, (t - 0.38) / 0.81), Math.max(0, (3.96 - t) / 0.78));
       pose.brace = wave(0, 0.96) + wave(3.04, 0.96);
       pose.stand = rise * rise * (3 - 2 * rise);
       pose.nod = 0.18 * wave(0, 1) - 0.12 * wave(1, 1.9);
       pose.tilt = 0.09 * wave(1.6, 1.65);
       pose.lift = -39 * wave(0, 0.95) - 28 * wave(3.08, 0.92);
-      pose.arm =
-        0.47 * wave(0.63, 0.73) + 0.06 * pose.stand + 0.44 * wave(2.7, 0.68);
+      pose.arm = 0.47 * wave(0.63, 0.73) + 0.06 * pose.stand + 0.44 * wave(2.7, 0.68);
       pose.bag = 0.48 * (wave(0.42, 0.7) - wave(1, 0.6));
       break;
     }
@@ -81,8 +79,7 @@ export function gesture(name, t) {
       break;
     }
     case "adjust":
-      pose.bag =
-        wave(0.22, 1.16) + 0.78 * wave(1.35, 0.98) - 0.29 * wave(2.21, 0.51);
+      pose.bag = wave(0.22, 1.16) + 0.78 * wave(1.35, 0.98) - 0.29 * wave(2.21, 0.51);
       pose.nod = 0.14 * arc;
       pose.tilt = 0.11 * arc;
       break;
@@ -107,19 +104,11 @@ export function gesture(name, t) {
       pose.hat = achoo;
       pose.wind = achoo * 2;
       pose.arm = achoo * 0.9;
-      if (inhale > 0.2 || achoo > 0.1)
-        pose.face = achoo > 0.1 ? "laugh" : "chew";
+      if (inhale > 0.2 || achoo > 0.1) pose.face = achoo > 0.1 ? "laugh" : "chew";
       for (let i = 0; i < 7; i++) {
         const f = (t - 1.18 - i * 0.035) / 0.68;
         if (f > 0 && f < 1)
-          prop(
-            "✧",
-            (i - 3) * 0.14 * f,
-            0.53 + 0.17 * Math.sin(i) * f - 0.2 * f * f,
-            0.066,
-            1 - f,
-            f * 3,
-          );
+          prop("✧", (i - 3) * 0.14 * f, 0.53 + 0.17 * Math.sin(i) * f - 0.2 * f * f, 0.066, 1 - f, f * 3);
       }
       break;
     }
@@ -176,14 +165,7 @@ export function gesture(name, t) {
       if (t > 0.3 && t < 1.12) pose.face = "burp";
       pose.tilt = -0.11 * arc;
       if (f > 0 && f < 1)
-        prop(
-          "♥",
-          0.37 * Math.sin(f * 2),
-          0.55 + 0.52 * f,
-          0.05 + 0.16 * f,
-          Math.min(1, (1 - f) * 4),
-          -0.2,
-        );
+        prop("♥", 0.37 * Math.sin(f * 2), 0.55 + 0.52 * f, 0.05 + 0.16 * f, Math.min(1, (1 - f) * 4), -0.2);
       break;
     }
     case "comet": {
@@ -193,14 +175,7 @@ export function gesture(name, t) {
       for (let i = 0; i < 7; i++) {
         const a = f - i * 0.026;
         if (a > 0 && a < 1)
-          prop(
-            "✦",
-            a - 0.5,
-            0.89 + 0.22 * Math.sin(a * Math.PI),
-            0.106 - i * 0.013,
-            1 - i * 0.12,
-            a * 4,
-          );
+          prop("✦", a - 0.5, 0.89 + 0.22 * Math.sin(a * Math.PI), 0.106 - i * 0.013, 1 - i * 0.12, a * 4);
       }
       break;
     }
@@ -228,7 +203,7 @@ export function gesture(name, t) {
   }
   return pose;
 }
-export function drawProps(c, items) {
+export function drawProps(c: CanvasRenderingContext2D, items: Prop[]) {
   c.clearRect(0, 0, 640, 640);
   for (const { symbol, x, y, size, opacity, rotation } of items) {
     c.save();
