@@ -706,16 +706,10 @@ export function makeMonster(scene: T.Scene) {
       }
       curlL += 0.25 * talk;
       curlR += 0.25 * talk;
-      hop = still ? 0 : 27 * wave(since - 0.02, 0.4) + 13 * wave(since - 0.46, 0.3);
+      // Cheering is all arms, hat and tummy: he stays put and keeps his size while he talks.
       once("cheer", since > 0 && !still, () => {
-        s.squash.kick(1.6);
         s.hatHop.kick(200);
         s.belly.kick(7);
-      });
-      once("land", since > 0.42 && !still, () => {
-        s.squash.kick(-1.7);
-        s.jiggleY.kick(-130);
-        s.lift.kick(-90);
       });
     }
 
