@@ -62,13 +62,10 @@ export function coatMotion() {
  transformed.z+=belly*tummy*24.;
  transformed.x+=belly*tummy*(p.x-512.)*.09;
  transformed.y+=belly*bag*6.;
- // Lift the chest while the legs straighten and the soles rotate down.
- float hip=smoothstep(37.,117.,mirrored.x);
- float foot=smoothstep(750.,823.,p.y)*hip;
- float upper=1.-smoothstep(752.,870.,p.y);
- transformed.y+=standing*mix(109.*upper+92.*(1.-hip)*(1.-upper),-.39*(891.-p.y),foot);
- transformed.x-=standing*side*foot*42.;
- transformed.z-=standing*foot*46.;
+ // Extend the lower body without translating the toe line.
+ float knee=clamp((p.y-745.)/146.,0.,1.);
+ transformed.y+=standing*109.*(1.-knee);
+ transformed.z*=1.-.34*standing*knee;
  float satchel=patchWeight(p,vec2(344.,705.),vec2(122.,100.));
  float shoulder=strap*(1.-smoothstep(360.,650.,p.x));
  transformed.xy+=swing*vec2(satchel*(24.+.16*(p.y-706.)),max(satchel,shoulder)*22.+satchel*(p.x-343.)*.18);

@@ -536,13 +536,20 @@ renderer.setAnimationLoop((ms) => {
     base +
     (base - cam.position.y) * (-soleDepth / cam.position.z) -
     size * 0.013;
-  shadow.position.y = base + size * 0.044;
-  shadow.scale.set(size * (1.04 - 0.2 * standing), size * 0.156, 1);
+  const depthOffset = -0.37 * size;
+  const spread = 1 - depthOffset / cam.position.z;
+  shadow.position.z = depthOffset;
+  shadow.position.y = (base + size * 0.023) * spread;
+  shadow.scale.set(
+    size * (1.04 - 0.2 * standing) * spread,
+    size * 0.14 * spread,
+    1,
+  );
   contacts.forEach((m, i) => {
     m.position.set(
-      (i ? 1 : -1) * size * (0.206 - standing * 0.064) * (1 - s * 0.6),
-      base + size * 0.016,
-      -0.5,
+      (i ? 1 : -1) * size * spread * (0.206 - standing * 0.05) * (1 - s * 0.6),
+      (base + size * 0.006) * spread,
+      depthOffset + 1,
     );
     m.scale.set(size * 0.34, size * 0.064, 1);
   });

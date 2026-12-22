@@ -49,3 +49,14 @@ test("all idle routines play and settle back to neutral", () => {
     assert.deepEqual(gesture(name, 4.01), rest);
   }
 });
+
+test("paws brace before rising and again before sitting", () => {
+  const start = gesture("stand", 0.46);
+  assert(start.brace > 0.95 && start.stand < 0.05 && start.lift < 0);
+  const upright = gesture("stand", 2);
+  assert.equal(upright.stand, 1);
+  assert.equal(upright.brace, 0);
+  assert(gesture("stand", 3.52).brace > 0.95);
+  assert.equal(gesture("stand", 4).stand, 0);
+  assert.equal(gesture("yawn", 1.5).face, "yawn");
+});

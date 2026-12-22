@@ -19,6 +19,7 @@ export const chooseIdle = () =>
 export function gesture(name, t) {
   const pose = {
     stand: 0,
+    brace: 0,
     rub: 0,
     bag: 0,
     tilt: 0,
@@ -41,14 +42,16 @@ export function gesture(name, t) {
     case "stand": {
       const rise = Math.min(
         1,
-        Math.max(0, (t - 0.23) / 0.74),
+        Math.max(0, (t - 0.38) / 0.81),
         Math.max(0, (3.96 - t) / 0.78),
       );
+      pose.brace = wave(0, 0.96) + wave(3.04, 0.96);
       pose.stand = rise * rise * (3 - 2 * rise);
-      pose.nod = 0.13 * wave(0, 0.75) - 0.12 * wave(1, 1.9);
+      pose.nod = 0.18 * wave(0, 1) - 0.12 * wave(1, 1.9);
       pose.tilt = 0.09 * wave(1.6, 1.65);
-      pose.lift = -12 * wave(0, 0.42) - 7 * wave(3.6, 0.4);
-      pose.arm = 0.48 * wave(0.2, 0.97) + 0.26 * pose.stand + 0.55 * wave(3, 1);
+      pose.lift = -39 * wave(0, 0.95) - 28 * wave(3.08, 0.92);
+      pose.arm =
+        0.47 * wave(0.63, 0.73) + 0.06 * pose.stand + 0.44 * wave(2.7, 0.68);
       pose.bag = 0.48 * (wave(0.42, 0.7) - wave(1, 0.6));
       break;
     }
@@ -70,7 +73,7 @@ export function gesture(name, t) {
       pose.nod = -0.18 * arc;
       pose.arm = 0.56 * arc;
       pose.lift = 14 * arc;
-      if (arc > 0.15) pose.face = arc > 0.45 ? "laugh" : "sleep";
+      if (arc > 0.15) pose.face = arc > 0.45 ? "yawn" : "sleep";
       break;
     case "sneeze": {
       const inhale = wave(0, 1.25),
