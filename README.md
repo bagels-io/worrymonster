@@ -14,6 +14,8 @@ The lullaby is queued on page load. Some browsers require interaction before aud
 
 ## Art
 
+`art/` holds the full-quality originals. The page loads smaller WebP copies from `public/img/`, so after changing an original, export it again at about quality 90.
+
 The seated reference art supplies the textures for front-facing articulated meshes. Open `/sleep-options.html` to compare alternative sleep animations.
 
 ### Favicon prompt

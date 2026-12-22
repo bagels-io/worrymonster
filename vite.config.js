@@ -4,6 +4,9 @@ import { createCounter } from "./counter.js";
 
 // Resolve per HTML request in development and once at production build time.
 export default defineConfig({
+  // Keep the last build's files: the running server still serves them during a
+  // deploy, and so do pages opened before it. deploy.sh clears out old ones.
+  build: { emptyOutDir: false },
   plugins: [
     {
       name: "worry-count",
