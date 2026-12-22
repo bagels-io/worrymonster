@@ -8,3 +8,4 @@ src/components/ui
 next-env.d.ts
 public/
 art/
+src/monster/rig.json
