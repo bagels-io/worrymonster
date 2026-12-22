@@ -1,6 +1,6 @@
 # Worry Monster
 
-A Vite and Three.js single-page app. Wake the monster, type or dictate a worry, then feed him the note. He returns to sleep after his reply. There are no accounts or database; `data/total.json` holds one number, the total of worries eaten by everyone.
+A Vite and Three.js single-page app. Wake the monster, type or dictate a worry, then feed him the note. He stays awake after his reply, ready for another worry, with a smaller logo than on the sleeping screen. There are no accounts or database; `data/total.json` holds one number, the total of worries eaten by everyone.
 
 Run `npm ci` and `npm run dev` for local development on port 5183. Run `npm test` for animation tests. With the dev server running, install Chromium with `npx playwright install chromium` and run `npm run test:e2e` for the browser smoke test.
 

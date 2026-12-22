@@ -42,6 +42,9 @@ await p.waitForSelector("#again", { timeout: 20000 });
 await p.waitForTimeout(800);
 await p.screenshot({ path: "/tmp/happy.jpg" });
 assert.equal(await eaten(), before + 1);
+// Afterwards he goes home by himself, still awake.
+await p.waitForSelector("#again", { state: "hidden", timeout: 30000 });
+assert.equal(await p.evaluate(() => document.body.dataset.state), "idle");
 await p.setViewportSize({ width: 1366, height: 768 });
 await p.emulateMedia({ reducedMotion: "reduce" });
 await p.route("**/chew.webp", (r) => r.abort());
