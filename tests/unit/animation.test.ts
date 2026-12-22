@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { REST, reachFor, wrist } from "@/monster/arm";
+import { elbowAt, foldTo, FOREARM, REST, reachFor, wrist } from "@/monster/arm";
 import { chooseIdle, gesture, gestures, sleepYawnClock } from "@/monster/idle";
 import { bursts, chewPhase, flight, fumble, fumbleTime, meals, shuffleBag, tickles } from "@/monster/surprises";
 
@@ -103,5 +103,29 @@ test("arms bend at the elbow, keep their length and can reach for things", () =>
       assert(turn > -2.4 && turn <= 3.9, `turned ${turn}`);
       if (far > 0.79 && far < 1.74) assert(Math.hypot(px - d * x, py - y) < 12, `missed by ${px - d * x}, ${py - y}`);
     }
+  }
+});
+
+test("a folded arm puts the paw where it was sent, on either side", () => {
+  for (const i of [0, 1]) {
+    const d = i * 2 - 1,
+      [ax, ay] = REST[i],
+      size = Math.hypot(ax, ay);
+    // To the lips, the tummy and an eye, all in reach of a forearm held close.
+    for (const [across, up] of [
+      [-95, 60],
+      [-110, -20],
+      [-40, 110],
+    ]) {
+      const x = across * d,
+        [turn, long] = foldTo(i, x, up),
+        c = Math.cos(turn * d),
+        s = Math.sin(turn * d),
+        far = (FOREARM * long) / size;
+      assert(Math.hypot((ax * c - ay * s) * far - x, (ax * s + ay * c) * far - up) < 0.01);
+      assert(turn < 0.8, "never folds outwards");
+    }
+    // Turning at the shoulder carries the elbow round without changing the bone.
+    assert(Math.abs(Math.hypot(...elbowAt(i, 0.7)) - Math.hypot(...elbowAt(i))) < 1e-9);
   }
 });

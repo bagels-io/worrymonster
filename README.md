@@ -49,7 +49,7 @@ The lullaby is queued on page load. Some browsers require interaction before aud
 
 `art/` holds the full-quality originals. The page loads smaller WebP copies from `public/img/`, so after changing an original, export it again at about quality 90.
 
-The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding and works out the lighting. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`. Both need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
+The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding and works out the lighting. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`, and `art/wall.py` evens out a patch of the wall and writes `public/img/room.webp`. They need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
 
 | File in `src/monster/` | What                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------ |

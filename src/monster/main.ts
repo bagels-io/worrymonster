@@ -644,9 +644,10 @@ function tossPaper({ mesh }: Paper) {
 }
 
 function watchSpeed(dt: number) {
-  // Average over real frames only; a hidden tab says nothing about speed.
-  if (dt <= 0 || dt > 0.2 || grade === quality.length - 1) return;
-  slow = approach(slow, dt, 0.8, dt);
+  // Steady slowness counts. One long frame, as when loading or coming back to the tab, barely does.
+  if (dt <= 0 || grade === quality.length - 1) return;
+  const frame = Math.min(dt, 0.05);
+  slow = approach(slow, frame, 0.8, frame);
   if (slow > 1 / 38) {
     grade++;
     slow = 0;
