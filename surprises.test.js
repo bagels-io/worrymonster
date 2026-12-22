@@ -7,6 +7,8 @@ import {
   tickles,
   flight,
   chewPhase,
+  fumble,
+  fumbleTime,
 } from "./surprises.js";
 test("no adjacent repeats and all variants per round", () => {
   for (const choices of [meals, bursts, tickles]) {
@@ -32,6 +34,18 @@ test("every flight lands at the mouth and five chews finish by the pause", () =>
     assert.equal(chewPhase(meal, 1.4), 0);
     assert.equal(chewPhase(meal, 3.2), 5);
   }
+});
+test("a knocked hat or bag stays askew until the paw arrives, then settles", () => {
+  const rest = { knock: 0, reach: 0, shock: 0 };
+  assert.deepEqual(fumble(-1), rest);
+  assert.deepEqual(fumble(fumbleTime), rest);
+  const before = fumble(0.55),
+    held = fumble(1.3),
+    fixed = fumble(2.04);
+  assert(before.knock > 0.8 && before.reach === 0);
+  assert(held.knock > 0.9 && held.reach === 1);
+  assert(Math.abs(fixed.knock) < 0.01 && fixed.reach === 1);
+  assert(fumble(fumbleTime - 0.01).reach < 0.01);
 });
 import { gestures, gesture, chooseIdle, sleepYawnClock } from "./idle.js";
 test("all idle routines play and settle back to neutral", () => {

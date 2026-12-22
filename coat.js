@@ -11,6 +11,8 @@ export function coatMotion() {
     belly: { value: 0 },
     standing: { value: 0 },
     swing: { value: 0 },
+    hatKnock: { value: 0 },
+    bagKnock: { value: 0 },
     toes: { value: 0 },
   };
   function apply(material, region) {
@@ -19,7 +21,7 @@ export function coatMotion() {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader =
         `
- uniform float clockFur,wind,twitch,tip,belly,toes,standing,swing;
+ uniform float clockFur,wind,twitch,tip,belly,toes,standing,swing,hatKnock,bagKnock;
  uniform vec2 glance;uniform vec3 shoulder;
  float patchWeight(vec2 p,vec2 c,vec2 r){
    vec2 d=(p-c)/r;
@@ -44,6 +46,7 @@ export function coatMotion() {
  float eye=patchWeight(mirrored,vec2(84.,438.),vec2(50.,46.));
  transformed.xy+=eye*glance;
  transformed.xy+=tip*hat*vec2((p.y-320.)*.21-6.,(p.x-550.)*.21+13.);
+ transformed.xy+=hatKnock*hat*vec2((320.-p.y)*.46+15.,(560.-p.x)*.46-3.);
  float ear=smoothstep(177.,264.,mirrored.x)*patchWeight(mirrored,vec2(240.,422.),vec2(120.,88.));
  transformed.y+=ear*twitch*(side>0.?20.:-12.);
  transformed.z+=ear*twitch*10.;
@@ -70,6 +73,7 @@ export function coatMotion() {
  float shoulder=strap*(1.-smoothstep(360.,650.,p.x));
  transformed.xy+=swing*vec2(satchel*(24.+.16*(p.y-706.)),max(satchel,shoulder)*22.+satchel*(p.x-343.)*.18);
  transformed.z+=swing*satchel*14.;
+ transformed.xy+=bagKnock*satchel*vec2((p.y-690.)*.46-10.,(p.x-385.)*.46-16.);
  `
        : `fur=1.-smoothstep(663.,717.,p.y);`
  }
