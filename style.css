@@ -70,6 +70,10 @@ h1 img {
     width: 52dvh;
   }
 }
+/* Awake: the logo steps back so he and the note have the room. */
+body:not([data-state="sleep"]) h1 {
+  width: min(56vw, 34dvh, 380px);
+}
 button {
   cursor: pointer;
   border: 0;
@@ -171,7 +175,8 @@ p:before {
 }
 @media (max-height: 620px) {
   body:not([data-state="sleep"]) h1 {
-    display: none;
+    width: 23dvh;
+    top: 50px;
   }
 }
 body[data-state="idle"] main {
@@ -281,6 +286,9 @@ textarea {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  h1 {
+    transition: width 0.45s ease-out;
+  }
   #pet i {
     animation: snore 3.6s ease-in-out infinite;
   }

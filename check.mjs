@@ -17,6 +17,10 @@ await p.waitForSelector("#again", { timeout: 20000 });
 await p.waitForTimeout(800);
 await p.screenshot({ path: "/tmp/happy.jpg" });
 console.log(await p.locator("#count").innerText());
+// Afterwards he goes home by himself, still awake.
+await p.waitForSelector("#again", { state: "hidden", timeout: 30000 });
+const home = await p.evaluate(() => document.body.dataset.state);
+if (home !== "idle") throw new Error("Expected him awake, got " + home);
 await p.setViewportSize({ width: 1366, height: 768 });
 await p.emulateMedia({ reducedMotion: "reduce" });
 await p.reload();

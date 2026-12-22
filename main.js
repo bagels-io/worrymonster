@@ -370,7 +370,7 @@ function finish() {
       if (state === "happy") {
         hatTap = jig = -10;
         bonus = null;
-        show("sleep");
+        show("idle");
       }
     },
     Math.max(3000, (buffers[voice(last)]?.duration || 0) * 1000 + 80),
