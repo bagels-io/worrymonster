@@ -64,6 +64,18 @@ The monster is a stack of layers cut from the reference drawings: hat, head, paw
 | `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                     |
 | `seasons.ts`           | What is going on outside the windows at those times.                                       |
 
+The picture is made the way a modern game makes one, and everything in it takes the same steps:
+
+| File in `src/monster/` | What                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `light.ts`             | Unwraps the room picture into a high dynamic range panorama, and lights every object from it with the same physically based shading.             |
+| `surface.ts`           | Works out normal, roughness and crevice maps from the painted art, once, on the graphics card.                                                   |
+| `backdrop.ts`          | The room: where its floor and walls are, his shadows and reflection on the boards, contact shadows, haze and moonbeams.                          |
+| `paper.ts`             | The note.                                                                                                                                        |
+| `pipeline.ts`          | The camera: temporal anti-aliasing, motion blur, bloom, the film curve, and the grades a slower device steps down through to keep things smooth. |
+
+Every material writes two things: its colour in linear light, and how far that pixel has moved since the last frame. A new one has to do both, or it will smear.
+
 Open `/sleep-options.html` to compare alternative sleep animations.
 
 ## Easter eggs

@@ -2,6 +2,7 @@
 // the graphics card and one shader paints them all, so a whole show costs three draw calls.
 // Positions are in pixels from the middle of the screen, y upwards.
 import * as T from "three";
+import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 
 const kinds = [
   "glow",
@@ -34,6 +35,9 @@ export type Look = {
   behind?: boolean;
   /** 0 paints over what is there, 1 only adds light to it. */
   light?: number;
+  /** How fast it is moving, in pixels per second, so it can blur. */
+  vx?: number;
+  vy?: number;
 };
 export type Particle = Look & {
   kind: Kind;
@@ -41,8 +45,6 @@ export type Particle = Look & {
   y: number;
   w: number;
   h?: number;
-  vx?: number;
-  vy?: number;
   /** Pull up (or, below zero, down), in pixels per second per second. */
   rise?: number;
   /** Share of its speed lost each second. */
@@ -390,22 +392,27 @@ const vertexShader = `
 attribute vec4 box;
 attribute vec4 paint;
 attribute vec4 life;
-attribute vec2 more;
+attribute vec4 more;
 uniform vec2 view;
 uniform vec2 shake;
 varying vec2 p;
 varying vec4 tint;
 varying vec4 info;
 varying vec2 rest;
+varying vec3 frameX;
+${motionVertex}
 void main(){
   p=position.xy*2.;
   tint=paint;
   info=life;
-  rest=more;
+  rest=more.xy;
   vec2 q=position.xy*box.zw;
   float s=sin(life.x),c=cos(life.x);
   vec2 at=box.xy-shake+vec2(q.x*c-q.y*s,q.x*s+q.y*c);
-  gl_Position=vec4(at/(view*.5),0.,1.);
+  frameX=vec3(c,s,0.);
+  nowAt=vec4(at/(view*.5),0.,1.);
+  wasAt=vec4((at-more.zw)/(view*.5),0.,1.);
+  gl_Position=nowAt;
 }`;
 const fragmentShader = `
 uniform sampler2D noise;
@@ -415,6 +422,11 @@ varying vec2 p;
 varying vec4 tint;
 varying vec4 info;
 varying vec2 rest;
+varying vec3 frameX;
+${motionFragment}
+${pbr}
+// A little cushion of a shape, turned with it.
+vec3 dome(vec2 q){vec2 v=mat2(frameX.x,frameX.y,-frameX.y,frameX.x)*q;return normalize(vec3(v,sqrt(max(.05,1.-dot(q,q)))));}
 // The coolest fire is a deep version of its colour, the hottest nearly white. Any colour works.
 vec3 burn(float heat){
   vec3 cool=tint.rgb*tint.rgb,warm=sqrt(tint.rgb);
@@ -424,12 +436,15 @@ vec3 burn(float heat){
 }
 vec3 hue(float h){return .5+.5*cos(6.2832*(h+vec3(0.,.33,.67)));}
 void main(){
-  float kind=info.y,age=info.z,seed=info.w,r=length(p),a=0.;
+  // gain: how much brighter than its paint it burns. rough: below 0 it isn't lit by the room at all.
+  float kind=info.y,age=info.z,seed=info.w,r=length(p),a=0.,gain=1.,rough=-1.;
+  vec3 n3=vec3(0.,0.,1.),extra=vec3(0.);
   vec3 c=tint.rgb;
   if(kind<.5){ // glow
     float f=max(0.,1.-r);
     a=f*f*(.45+.55*f)+.6*smoothstep(.16,.0,r);
     c=mix(c,vec3(1.),.75*smoothstep(.2,.0,r));
+    gain=1.+1.6*rest.x*smoothstep(.5,.0,r);
   }else if(kind<1.5){ // flame: base at the bottom, tip at the top
     float h=p.y*.5+.5;
     float slow=texture2D(noise,vec2(p.x*.16+seed,h*.34-time*.62+seed)).r-.5;
@@ -449,35 +464,50 @@ void main(){
       v-=age*age*.85;
       a=smoothstep(0.,.3,v)*smoothstep(1.,.8,r);
       c=burn(clamp(v*1.25,0.,1.)*(1.-.78*age));
+      gain=1.+2.4*(1.-age)*clamp(v,0.,1.);
     }else{
       a=smoothstep(.12,.95,v)*smoothstep(1.,.7,r);
       c*=.72+.5*n+.12*p.y;
+      n3=dome(p+(n-.5)*.9);
+      rough=1.;
     }
   }else if(kind<4.5){ // streak: bright at the top end
     float h=p.y*.5+.5;
     a=smoothstep(1.,.0,abs(p.x)/(.15+.85*h))*h*h*smoothstep(1.,.93,h);
     c=mix(c,vec3(1.),a*.6);
+    gain=1.+1.5*h;
   }else if(kind<5.5){ // bubble
     float rim=smoothstep(.55,.95,r)*smoothstep(1.,.96,r);
     float angle=atan(p.y,p.x);
     vec3 film=hue(r*.9+angle*.16+seed+time*.06);
     float shine=smoothstep(.2,.02,length((p-vec2(-.42,.46))*vec2(1.,1.35)))+.55*smoothstep(.13,.02,length(p-vec2(.44,-.47)));
     a=rim*.78+.09*smoothstep(1.,.9,r)+shine*.9;
-    c=mix(mix(vec3(.78,.93,1.),film,.62),vec3(1.),clamp(shine,0.,1.));
+    c=mix(mix(vec3(.8,.93,1.),film,.4),vec3(1.),clamp(shine,0.,1.));
+    // The room, curved across the front of it and upside down across the back.
+    float z=sqrt(max(0.,1.-r*r)),fresnel=.03+.97*pow(1.-z,4.);
+    vec3 ball=vec3(p,z),film3=mix(vec3(1.),film,.55);
+    extra=(mirrored(reflect(vec3(0.,0.,-1.),ball),.04)+.6*mirrored(vec3(-p,.6),.12))*fresnel*film3*smoothstep(1.,.96,r)*tint.a;
   }else if(kind<6.5){ // confetti
     a=smoothstep(1.,.82,max(abs(p.x),abs(p.y)));
     c*=.82+.3*rest.y;
+    n3=normalize(vec3(sin(info.x*2.+seed*9.)*.6,cos(info.x*3.+seed*20.)*.5,1.));
+    rough=.28;
   }else if(kind<7.5){ // from the sheet
     vec2 q=p*.5;
     if(rest.y==4.)q.x+=.045*sin(p.y*4.2+time*5.)*smoothstep(.3,-1.,p.y);
-    vec2 cell=vec2(mod(rest.y,${columns}.),${columns - 1}.-floor(rest.y/${columns}.));
+    float which=floor(rest.y+.5);
+    vec2 cell=vec2(mod(which,${columns}.),${columns - 1}.-floor(which/${columns}.));
     vec4 s=texture2D(sheet,(cell+clamp(q+.5,.01,.99))/${columns}.);
     a=s.a;
     c*=s.rgb/max(.001,s.a);
+    // Snow and ghosts have a light of their own.
+    if(which==0.||which==4.)gain=1.25;
+    else{n3=dome(p*.85);rough=which==5.?.12:which>5.5&&which<7.5?.7:.3;}
   }else if(kind<8.5){ // smoke ring
     float n=texture2D(noise,vec2(atan(p.y,p.x)*.32+seed,r*.3-time*.12)).r;
     a=smoothstep(.27+.12*n,.0,abs(r-.7-(n-.5)*.12))*(.55+.7*n);
     c*=.8+.35*n+.12*p.y;
+    rough=1.;
   }else if(kind<9.5){ // mirror ball
     float z=sqrt(max(0.,1.-r*r));
     float lat=asin(clamp(p.y,-1.,1.)),lon=atan(p.x,z)+time*.55;
@@ -489,6 +519,9 @@ void main(){
     float wink=pow(.5+.5*sin(time*2.6+flash*40.),7.);
     c=mix(vec3(.2,.21,.33),vec3(.8,.86,1.),.22+.5*flash*z+.25*p.y)+hue(flash+time*.08)*(.22+wink);
     c*=.45+.55*smoothstep(.5,.4,max(f.x,f.y));
+    vec3 tile=normalize(vec3(sin(lon-time*.55)*cos(row/5.1),sin(row/5.1),cos(lon-time*.55)*cos(row/5.1)));
+    extra=mirrored(reflect(vec3(0.,0.,-1.),tile),.06)*(.35+wink)*smoothstep(1.,.965,r)*tint.a;
+    gain=1.+1.6*wink;
     a=smoothstep(1.,.965,r);
   }else{ // rainbow: drawn from left to right as it ages
     float band=(r-.62)/.36;
@@ -498,12 +531,18 @@ void main(){
   }
   a*=tint.a;
   if(a<.003)discard;
-  gl_FragColor=vec4(c*a,a*(1.-rest.x));
+  c=linear(c)*gain;
+  if(rough>=0.)c=shade(c,n3,rough,1.,rough>.9?.6:0.,0.);
+  // Light adds up faster than paint does, so what only glows fades sooner to look the same.
+  float soft=mix(a,pow(a,1.6),rest.x),cover=a*(1.-rest.x);
+  gl_FragColor=vec4(c*soft+extra,cover);
+  motion=vec4(travel()*cover,0.,max(cover,a*.3));
 }`;
 
-// Light multiplies what is already drawn (up to twice as bright), so fire really does light up his
+// Light multiplies what is already drawn (up to about twice as bright to the eye), so fire really does light up his
 // fur and the bedroom, and turning the lamps down darkens both.
 const lightShader = `
+layout(location=1) out highp vec4 motion;
 uniform vec3 ambient;
 uniform vec4 lamp[${lamps}];
 uniform vec3 color[${lamps}];
@@ -530,8 +569,8 @@ void main(){
     vec2 q=(vec2(fract(lon),fract(lat))-.5)*vec2(1.,.92);
     l+=hue(pick)*smoothstep(.36,.12,length(q))*step(.36,pick)*disco.w;
   }
-  float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.23)))*43758.5)-.5;
-  gl_FragColor=vec4(l*.5+grain/255.,1.);
+  gl_FragColor=vec4(pow(clamp(l,0.,2.),vec3(2.2))*.5,1.);
+  motion=vec4(.5);
 }`;
 
 function layer(count: number, uniforms: Record<string, T.IUniform>, order: number) {
@@ -544,7 +583,7 @@ function layer(count: number, uniforms: Record<string, T.IUniform>, order: numbe
     geometry.setAttribute(name, a);
     return a;
   };
-  const buffers = [buffer("box", 4), buffer("paint", 4), buffer("life", 4), buffer("more", 2)] as const;
+  const buffers = [buffer("box", 4), buffer("paint", 4), buffer("life", 4), buffer("more", 4)] as const;
   const mesh = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
@@ -573,6 +612,7 @@ export function makeFx(scene: T.Scene) {
     time: { value: 0 },
     view: { value: new T.Vector2(1, 1) },
     shake: { value: new T.Vector2() },
+    ...sceneLight,
   };
   const front = layer(most.front, uniforms, 35),
     back = layer(most.back, uniforms, 0.5);
@@ -607,7 +647,8 @@ export function makeFx(scene: T.Scene) {
   let live: Live[] = [],
     lit = 0,
     clock = 0,
-    share = 1;
+    share = 1,
+    step = 0;
   const white: RGB = [1, 1, 1];
   // Draw something for this frame only.
   function put(kind: Kind, x: number, y: number, w: number, h: number, look: Look = {}) {
@@ -619,7 +660,13 @@ export function makeFx(scene: T.Scene) {
     box.setXYZW(i, x, y, w, h);
     paint.setXYZW(i, r, g, b, (look.alpha ?? 1) * share);
     life.setXYZW(i, look.turn ?? 0, kinds.indexOf(kind), look.age ?? 0, look.seed ?? 0);
-    more.setXY(i, look.light ?? 0, look.sprite ? sprites.indexOf(look.sprite) : 0);
+    more.setXYZW(
+      i,
+      look.light ?? 0,
+      look.sprite ? sprites.indexOf(look.sprite) : 0,
+      (look.vx ?? 0) * step,
+      (look.vy ?? 0) * step,
+    );
   }
   const add = (particle: Particle) => {
     if (live.length < most.front + most.back) live.push({ seed: Math.random(), ...particle, age: 0, born: clock });
@@ -669,6 +716,7 @@ export function makeFx(scene: T.Scene) {
     /** Move everything on, then hand it to the graphics card. Call it once a frame, last. */
     frame(time: number, dt: number, width: number, height: number, shakeX: number, shakeY: number) {
       clock = time;
+      step = dt;
       uniforms.time.value = time % 1000;
       uniforms.view.value.set(width, height);
       uniforms.shake.value.set(shakeX, shakeY);

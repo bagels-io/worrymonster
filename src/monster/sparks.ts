@@ -1,4 +1,5 @@
 import * as T from "three";
+import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 
 // Every loose thing in the air (hearts, notes, crumbs, dust, the butterfly)
 // is one small drawing in a shared sheet, drawn together in a single pass.
@@ -199,6 +200,17 @@ const drawings: Record<string, (c: Draw) => void> = {
 const names = Object.keys(drawings),
   COLS = 4,
   ROWS = Math.ceil(names.length / COLS);
+// How rough each one is. Those left out give off light instead of catching it.
+const roughness: Record<string, number> = {
+  heart: 0.3,
+  star: 0.35,
+  note: 0.35,
+  notes: 0.35,
+  feather: 0.9,
+  wing: 0.55,
+  insect: 0.5,
+  scrap: 0.95,
+};
 const alias: Record<string, string> = { "♥": "heart", "✦": "twinkle", "✧": "star", "♪": "note", "♫": "notes" };
 
 export function makeSparks(scene: T.Scene, font: string, limit = 140) {
@@ -235,38 +247,54 @@ export function makeSparks(scene: T.Scene, font: string, limit = 140) {
     return a;
   };
   const place = attribute("place", 4),
-    look = attribute("look", 4);
+    look = attribute("look", 4),
+    before = attribute("before", 2);
+  // Where the first, second... of each kind was a frame ago.
+  let past = new Map<string, number[]>(),
+    present = new Map<string, number[]>();
   const mesh = new T.Mesh(
     g,
     new T.ShaderMaterial({
-      uniforms: { map: { value: map } },
+      uniforms: { map: { value: map }, ...sceneLight },
       transparent: true,
       depthTest: false,
       depthWrite: false,
       vertexShader: /* glsl */ `
         attribute vec4 place; // x, y, half width, half height
-        attribute vec4 look;  // rotation, opacity, cell, spare
-        varying vec2 at;
-        varying float shade;
+        attribute vec4 look;  // rotation, opacity, cell, roughness (below 0 if it glows)
+        attribute vec2 before;
+        varying vec2 at, dome;
+        varying float shown, rough;
+        ${motionVertex}
         void main() {
           vec2 grid = vec2(${COLS}., ${ROWS}.);
           vec2 cell = vec2(mod(look.z, grid.x), floor(look.z / grid.x));
           at = (cell + vec2(position.x, -position.y) * .49 + .5) / grid;
           at.y = 1. - at.y;
-          shade = look.y;
+          shown = look.y;
+          rough = look.w;
           float c = cos(look.x), s = sin(look.x);
           vec2 v = position.xy * place.zw;
-          v = vec2(c * v.x - s * v.y, s * v.x + c * v.y) + place.xy;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(v, 0., 1.);
+          v = vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+          dome = v / max(place.z, place.w);
+          nowAt = projectionMatrix * modelViewMatrix * vec4(v + place.xy, 0., 1.);
+          wasAt = projectionMatrix * modelViewMatrix * vec4(v + before, 0., 1.);
+          gl_Position = nowAt;
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D map;
-        varying vec2 at;
-        varying float shade;
+        varying vec2 at, dome;
+        varying float shown, rough;
+        ${motionFragment}
+        ${pbr}
         void main() {
           vec4 c = texture2D(map, at);
-          gl_FragColor = vec4(c.rgb, c.a * shade);
-          #include <colorspace_fragment>
+          float a = c.a * shown;
+          vec3 col = c.rgb * 1.8;
+          if (rough < 0.) a = pow(a, 1.35);
+          else col = shade(c.rgb, normalize(vec3(dome * .7, 1.)), rough, 1., 0., smoothstep(.5, 1., length(dome)) * .5);
+          gl_FragColor = vec4(col, a);
+          motion = vec4(travel(), 0., a);
         }`,
     }),
   );
@@ -278,17 +306,27 @@ export function makeSparks(scene: T.Scene, font: string, limit = 140) {
     textures: [map],
     begin() {
       n = 0;
+      [past, present] = [present, past];
+      present.clear();
     },
     add(kind: string, x: number, y: number, size: number, opacity = 1, turn = 0, wide = 1) {
       if (n >= limit || opacity <= 0.003 || !size) return;
       place.setXYZW(n, x, y, (size / 2) * wide, size / 2);
-      look.setXYZW(n, turn, Math.min(1, opacity), names.indexOf(alias[kind] ?? kind), 0);
+      const name = alias[kind] ?? kind;
+      look.setXYZW(n, turn, Math.min(1, opacity), names.indexOf(name), roughness[name] ?? -1);
+      const spots = present.get(name) ?? [],
+        [px, py] = past.get(name)?.slice(spots.length, spots.length + 2) ?? [];
+      // Further than that, and it is another one that has taken its turn.
+      if (px !== undefined && Math.hypot(px - x, py - y) < 60) before.setXY(n, px, py);
+      else before.setXY(n, x, y);
+      spots.push(x, y);
+      present.set(name, spots);
       n++;
     },
     end() {
       g.instanceCount = n;
       mesh.visible = n > 0;
-      place.needsUpdate = look.needsUpdate = true;
+      place.needsUpdate = look.needsUpdate = before.needsUpdate = true;
     },
   };
 }

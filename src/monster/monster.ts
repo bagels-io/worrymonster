@@ -2,6 +2,7 @@ import * as T from "three";
 import { gesture, chooseIdle, sleepYawnClock, type Gesture, type Prop } from "./idle";
 import { breath as blowing, fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
 import { elbowAt, foldTo, FOREARM, reachFor, REST, SHOULDER, wrist } from "./arm";
+import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 import { makeRig } from "./rig";
 import { approach, blinker, clamp, drift, hold, mix, smooth, speech, spring, type Track } from "./motion";
 
@@ -43,7 +44,16 @@ export function makeMonster(scene: T.Scene) {
   scene.add(root);
   root.add(rig.group);
   const ready = rig.ready.catch(() => {
-    const placeholder = new T.Mesh(new T.SphereGeometry(36), new T.MeshBasicMaterial({ color: 0xb79ad2 }));
+    const placeholder = new T.Mesh(
+      new T.SphereGeometry(36),
+      new T.ShaderMaterial({
+        uniforms: sceneLight,
+        vertexShader: `varying vec3 n;${motionVertex}
+          void main(){n=normalMatrix*normal;nowAt=wasAt=gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader: `varying vec3 n;${motionFragment}${pbr}
+          void main(){gl_FragColor=vec4(shade(vec3(.47,.32,.64),normalize(n),.8,1.,1.,0.),1.);motion=vec4(travel(),1.,1.);}`,
+      }),
+    );
     placeholder.position.y = 40;
     root.add(placeholder);
   });
@@ -987,15 +997,10 @@ export function makeMonster(scene: T.Scene) {
     stance.mouth = [(2 + head.move.value.x + mx) / 670, (313 + head.move.value.y + my) / 670];
     return g.props;
   }
-  function light({ lamp, moon, dim }: { lamp: number; moon: number; dim: number }) {
-    shared.lamp.value = lamp;
-    shared.moon.value = moon;
-    shared.dim.value = dim;
-  }
   // 1 keeps every strand; slower devices draw fewer, slightly thicker ones.
   function detail(k: number) {
     shared.density.value = k;
     shared.fineness.value = 1 + (1 - k) * 0.7;
   }
-  return { root, stance, animate, light, detail, ready, textures: rig.textures };
+  return { root, stance, animate, detail, ready, settle: rig.settle, shared, textures: rig.textures };
 }

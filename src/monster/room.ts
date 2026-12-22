@@ -1,14 +1,11 @@
 import * as T from "three";
+import { panes, type Backdrop } from "./backdrop";
 import { season } from "./magic";
 import type { Sound } from "./main";
 import { outside } from "./seasons";
 
 // Coordinates use the artwork's 900-unit design width. The overlay shares
 // the room plane's transform, including the extension below the floor.
-const panes = [
-  "M121 65L145 67V161L100 160Z M153 68L184 71L200 163L153 161Z M94 169L145 170V265L101.5 267L95.2 230L94 217Z M154 171L199 172V262L154 265Z",
-  "M381 88L402 90V169L363 168Z M410 91L447 95L453 171L411 170Z M356.6 176L403 178V253L364.5 255L359.2 231L356.6 213Z M411 178L452 179V249L411 252Z",
-].map((path) => new Path2D(path));
 const bulbs = [
   [322, 73],
   [332, 100],
@@ -143,7 +140,7 @@ type Frame = {
 export type Toy = "box" | "teddy";
 export function roomEffects(
   app: HTMLElement,
-  bg: T.Mesh,
+  { mesh: bg, uniforms }: Backdrop,
   play: (name: Sound, rate?: number) => void,
   // Where on the screen a toy was tapped, from the middle, y up.
   toy: (name: Toy, x: number, y: number) => void,
@@ -154,16 +151,9 @@ export function roomEffects(
   const c = canvas.getContext("2d")!;
   c.scale(1.6, 1.6);
   const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  map.minFilter = T.LinearFilter;
   map.generateMipmaps = false;
-  const layer = new T.Mesh(
-    new T.PlaneGeometry(1, 1),
-    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
-  );
-  layer.scale.y = 360 / (2 * 506.25);
-  layer.position.set(0, 0.5 - layer.scale.y / 2, 0.1);
-  bg.add(layer);
+  map.minFilter = T.LinearFilter;
+  uniforms.glow.value = map;
   const wrap = document.createElement("div");
   wrap.id = "room-controls";
   app.prepend(wrap);
@@ -260,7 +250,6 @@ export function roomEffects(
     if (!still && !quiet && !blocked) clock += dt;
     // The same lights fall on whoever is sitting on the rug.
     const mood = {
-      dim: 1,
       moon: 1 + (still ? 0 : 0.9 * brightness(clock - shower, 2.75) + 0.05 * Math.sin(clock * 0.7)),
       lamp:
         1 +

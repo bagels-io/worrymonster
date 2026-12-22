@@ -1,15 +1,19 @@
 // The whole scene: importing this module starts it (see src/components/start-monster.tsx).
 // It takes over the markup in src/app/page.tsx, so it only ever runs in the browser.
 import * as T from "three";
+import { makeBackdrop } from "./backdrop";
 import { danger } from "./danger";
 import { fitInput } from "./fit";
 import { makeFx } from "./fx";
 import type { Prop } from "./idle";
+import { lightRoom, setMood } from "./light";
 import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
 import { makeMonster, type State } from "./monster";
 import { approach, babble, clamp, mouthTrack, smooth, type Track } from "./motion";
 import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
+import { makePipeline, grades } from "./pipeline";
+import { makePaper } from "./paper";
 import { makeShows, type Cue, type Point, type Stage } from "./shows";
 import { makeSparks } from "./sparks";
 import {
@@ -35,7 +39,7 @@ const sounds = ["crumple", "gulp", "chew", "burp", "giggle", "sparkle", "music"]
 type Reply = `reply-${string}`;
 export type Sound = (typeof sounds)[number] | Reply;
 type Paper = {
-  mesh: T.Mesh<T.PlaneGeometry, T.MeshStandardMaterial>;
+  mesh: T.Mesh<T.PlaneGeometry>;
   noteHeight: number;
   rest: Float32Array;
   ball: number[];
@@ -171,7 +175,7 @@ $("#sound").onclick = () => {
 };
 function createRenderer() {
   try {
-    return new T.WebGLRenderer({ antialias: true });
+    return new T.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   } catch (error) {
     // Say so, rather than leaving the loading screen up for ever.
     $("#loading span").textContent = "Worry Monster can't be drawn in this browser. Please try another one.";
@@ -180,7 +184,8 @@ function createRenderer() {
 }
 const renderer = createRenderer(),
   scene = new T.Scene(),
-  cam = new T.PerspectiveCamera(45, 1, 1, 5000);
+  cam = new T.PerspectiveCamera(45, 1, 1, 5000),
+  pipeline = makePipeline(renderer);
 app.prepend(renderer.domElement);
 function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const c = document.createElement("canvas");
@@ -191,27 +196,13 @@ function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => vo
   t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-const flat = new T.PlaneGeometry(1, 1);
-function plane(map: T.Texture | null, z: number) {
-  const m = new T.Mesh(
-    flat,
-    new T.MeshBasicMaterial({
-      map,
-      transparent: true,
-      depthWrite: false,
-      side: T.DoubleSide,
-    }),
-  );
-  m.position.z = z;
-  scene.add(m);
-  return m;
-}
 const {
   root: monster,
   stance,
   animate,
-  light,
   detail,
+  settle: remember,
+  shared: coat,
   ready: monsterReady,
   textures: monsterTextures,
 } = makeMonster(scene);
@@ -220,19 +211,11 @@ const fx = makeFx(scene),
   shows = makeShows(fx, synth, (rate) => play("giggle", rate));
 let cue: Cue = { lift: 0, roll: 0 },
   stage: Stage | null = null;
-// Only the paper uses these; the monster carries his own night lighting.
-scene.add(new T.HemisphereLight(0xe4e6ff, 0x8a7bb4, 1.75));
-const lampLight = new T.DirectionalLight(0xffe3bd, 1.75);
-lampLight.position.set(3, 4, 7);
-scene.add(lampLight);
-const bg = plane(
-  texture(1, 1, (c) => {
-    c.fillStyle = "#26365c";
-    c.fillRect(0, 0, 1, 1);
-  }),
-  -500,
-);
-const updateRoom = roomEffects(app, bg, play, (toy, x, y) => {
+lightRoom(null);
+const backdrop = makeBackdrop(scene),
+  bg = backdrop.mesh;
+backdrop.uniforms.mirror.value = pipeline.mirror;
+const updateRoom = roomEffects(app, backdrop, play, (toy, x, y) => {
   if (reduced.matches) return play("sparkle");
   if (toy === "teddy") shows.squeeze({ x, y }, size);
   else shows.toybox({ x, y }, size, performance.now() / 1000);
@@ -240,38 +223,17 @@ const updateRoom = roomEffects(app, bg, play, (toy, x, y) => {
   if (state === "idle" && !listening && !shows.playing)
     shows.act(toy === "teddy" ? "hug" : "cheer", performance.now() / 1000);
 });
-// A wide soft shadow that fades towards the edge of the rug, and tight dark
-// ones where fur meets floor.
-const soften = texture(128, 128, (c) => {
-  const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
-  for (let i = 0; i <= 12; i++) {
-    const k = i / 12;
-    g.addColorStop(k, `rgba(17,8,30,${(0.96 * (1 - smooth(k)) ** 1.25).toFixed(3)})`);
-  }
-  c.fillStyle = g;
-  c.fillRect(0, 0, 128, 128);
-});
-const shadow = plane(soften, -1),
-  contacts = [0, 1, 2].map(() => plane(soften, -0.5));
-[shadow, ...contacts].forEach((m, i) => (m.renderOrder = 2 + i));
 let W = 1,
   H = 1,
   X = 0,
   Y = 0;
-// Start sharp. A device that cannot keep up gets fewer pixels, then less fur.
-const quality = [
-  [2, 1],
-  [1.6, 0.8],
-  [1.25, 0.6],
-  [1, 0.4],
-];
+let moving = false;
 let grade = 0,
   slow = 0;
 function resize() {
   W = app.clientWidth;
   H = app.clientHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, quality[grade][0]));
-  renderer.setSize(W, H);
+  pipeline.resize(W, H, grades[grade]);
   cam.aspect = W / H;
   cam.position.z = H / 2 / Math.tan(Math.PI / 8);
   cam.updateProjectionMatrix();
@@ -422,13 +384,7 @@ $("#again").onclick = $("#back").onclick = () => {
 };
 // One material for every note: a new one each time would be compiled again,
 // which stalls the animation just as he is fed.
-const paperMaterial = new T.MeshStandardMaterial({
-  map: texture(1, 1, () => {}),
-  roughness: 0.95,
-  transparent: true,
-  vertexColors: true,
-  side: T.DoubleSide,
-});
+const sheet = makePaper(texture(1, 1, () => {}));
 // The shape of the crumpled note: flat facets, cut across by a few deep creases.
 function scrunchUp(rest: Float32Array) {
   const facing = () => new T.Vector3().randomDirection();
@@ -464,8 +420,9 @@ $("#feed").onclick = () => {
   }
   const r = $("#note").getBoundingClientRect();
   origin = H / 2 - r.y - r.height / 2;
-  const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 44, 44), paperMaterial);
-  paperMaterial.map = texture(840, 300, (c) => {
+  const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 44, 44), sheet.material);
+  sheet.follow(mesh);
+  sheet.uniforms.map.value = texture(840, 300, (c) => {
     c.fillStyle = "#fff9e9";
     c.fillRect(0, 0, 840, 300);
     c.fillStyle = "#e7dece";
@@ -481,7 +438,7 @@ $("#feed").onclick = () => {
   mesh.renderOrder = 30;
   mesh.frustumCulled = false;
   const a = mesh.geometry.attributes.position;
-  mesh.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(a.count * 3).fill(1), 3));
+  mesh.geometry.setAttribute("shade", new T.BufferAttribute(new Float32Array(a.count).fill(1), 1));
   const rest = Float32Array.from(a.array);
   const ball = scrunchUp(rest);
   paper = { mesh, rest, ball, noteHeight: r.height };
@@ -556,7 +513,7 @@ let placed = "",
   base = 0,
   size = 0,
   last = 0,
-  mood = { lamp: 1, moon: 1, dim: 1 };
+  mood = { lamp: 1, moon: 1 };
 
 // Loose things in the air. Positions are in body lengths from the seat.
 type Air = {
@@ -716,7 +673,7 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
     const gather = smooth((k - 0.12 + 0.24 * Math.abs(x)) / 0.88);
     const radius = Math.hypot(ball[j], ball[j + 1], ball[j + 2]);
     const shade = 1 - gather * clamp((0.45 - radius) * 4.5, 0, 0.5);
-    mesh.geometry.attributes.color.setXYZ(i, shade, shade, shade + 0.07 * gather);
+    mesh.geometry.attributes.shade.setX(i, shade);
     const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
     // The free corners lag and curl as the sheet is picked up.
     const curl = Math.sin(Math.PI * clamp(u / 0.42)) * (still ? 0 : 1);
@@ -728,7 +685,7 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
     for (let h = 0; h < 3; h++) a.array[j + h] = sheet[h] * (1 - gather) + diameter * ball[j + h] * gather;
   }
   a.needsUpdate = true;
-  mesh.geometry.attributes.color.needsUpdate = true;
+  mesh.geometry.attributes.shade.needsUpdate = true;
   mesh.geometry.computeVertexNormals();
   const bite = smooth((f - 0.83) / 0.17),
     burnt = burst === "fire" && !still ? smooth((u - 0.55) / 0.7) : 0,
@@ -737,9 +694,9 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
   const z = still ? 3 : 25 + arc * 44;
   const projection = 1 - z / cam.position.z;
   // Falls into shadow and shrinks away as it passes the teeth.
-  mesh.material.color.setRGB(1 - 0.6 * burnt, 1 - 0.76 * burnt, 1 - 0.84 * burnt).multiplyScalar(1 - 0.72 * bite);
+  sheet.uniforms.tint.value.setRGB(1 - 0.6 * burnt, 1 - 0.76 * burnt, 1 - 0.84 * burnt).multiplyScalar(1 - 0.72 * bite);
   mesh.scale.setScalar((1 - 0.86 * bite) * projection);
-  mesh.material.opacity = 1 - smooth((f - 0.95) / 0.05);
+  sheet.uniforms.opacity.value = 1 - smooth((f - 0.95) / 0.05);
   mesh.position.set(
     projection * (size * ((still ? 0 : trackX) - 0.065 * fold) + mouth[0] * size * f),
     projection * (launch * (1 - f) + (base + mouth[1] * size) * f + (still ? 0 : trackY * size)),
@@ -754,19 +711,19 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
 function tossPaper({ mesh }: Paper) {
   scene.remove(mesh);
   mesh.geometry.dispose();
-  mesh.material.map?.dispose();
+  sheet.uniforms.map.value.dispose();
   paper = null;
 }
 
 function watchSpeed(dt: number) {
   // Steady slowness counts. One long frame, as when loading or coming back to the tab, barely does.
-  if (dt <= 0 || grade === quality.length - 1) return;
+  if (dt <= 0 || grade === grades.length - 1) return;
   const frame = Math.min(dt, 0.05);
   slow = approach(slow, frame, 0.8, frame);
   if (slow > 1 / 38) {
     grade++;
     slow = 0;
-    detail(quality[grade][1]);
+    detail(grades[grade].fur);
     resize();
   }
 }
@@ -849,26 +806,31 @@ function drawFrame(ms: number) {
     spoken: t - spokenFrom,
     act: cue.act ?? null,
   });
-  light(mood);
+  setMood(mood);
   const { standing, hop, sway, squash, mouth } = stance;
   monster.scale.setScalar(size / 100);
   monster.position.y = base + cue.lift * size;
   monster.rotation.z = cue.roll;
   // Shadows spread as he sinks into the rug and let go when he hops.
   const air = 1 / (1 + (hop + cue.lift) * 9);
-  shadow.position.set(sway * size * 0.25, base + size * 0.035, -1);
-  shadow.scale.set(size * (1.32 - 0.24 * standing - squash) * (0.8 + 0.2 * air), size * 0.29, 1);
-  shadow.material.opacity = 0.86 * (0.45 + 0.55 * air);
-  contacts.forEach((m, i) => {
-    const d = [-1, 1, 0][i];
-    m.position.set(d * size * (0.205 - standing * 0.075) + sway * size * 0.1, base + size * (d ? 0.006 : 0.024), -0.5);
-    m.scale.set(
-      size * (d ? 0.4 - 0.08 * standing : 0.74 * (1 - standing)) * (1 - squash * 0.6) + 0.01,
+  const lean = sway * size;
+  backdrop.contact(
+    0,
+    lean * 0.25,
+    base + size * 0.035,
+    size * (1.32 - 0.24 * standing - squash) * (0.8 + 0.2 * air),
+    size * 0.29,
+    0.8 * (0.45 + 0.55 * air),
+  );
+  for (const [i, d] of [-1, 1, 0].entries())
+    backdrop.contact(
+      i + 1,
+      d * size * (0.205 - standing * 0.075) + lean * 0.1,
+      base + size * (d ? 0.006 : 0.024),
+      size * (d ? 0.4 - 0.08 * standing : 0.74 * (1 - standing)) * (1 - squash * 0.6),
       size * (d ? 0.085 : 0.13),
-      1,
+      air ** 2,
     );
-    m.material.opacity = air ** 2;
-  });
   const petBox = size.toFixed(1) + "px",
     petTop = (H / 2 - base - size).toFixed(1) + "px";
   if (petBox + petTop !== placed) {
@@ -880,6 +842,11 @@ function drawFrame(ms: number) {
   const roomHeight = (H / 2 - base + 14) / 0.86;
   bg.scale.set(Math.max(W + 32, (roomHeight * 16) / 9) * depth, roomHeight * 2 * depth, 1);
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
+  const scenery = backdrop.uniforms;
+  scenery.spread.value.set(bg.scale.x / depth, bg.scale.y / depth, 0, bg.position.y / depth);
+  scenery.screen.value.set(W, H);
+  scenery.reflects.value = pipeline.reflects ? 1 : 0;
+  scenery.time.value = still ? 0 : t % 1000;
   const roaring = burst === "fire" ? 2.4 * breath(u - 3.7).flame : 0;
   const shake = still || u < 3.7 ? 0 : 6 * Math.exp(-(u - 3.7) * 6) + roaring;
   cam.position.x = shake * Math.sin(t * 71);
@@ -934,7 +901,11 @@ function drawFrame(ms: number) {
     blocked: state === "safe" || listening || state === "eat",
     quiet: t - typed < 1.6,
   });
-  renderer.render(scene, cam);
+  // After a pause, or before the first picture, there is no movement to follow.
+  if (elapsed > 0.3 || !moving) remember(cam);
+  moving = true;
+  pipeline.render(scene, cam, { dt: elapsed, still });
+  remember(cam);
 }
 async function loadRoom() {
   const [room, floor] = await Promise.all(
@@ -947,19 +918,23 @@ async function loadRoom() {
   );
   const { naturalWidth: w, naturalHeight: h } = room;
   if (!w) return;
-  bg.material.map = texture(w, 2 * h, (c) => {
-    // Below the photo the same boards carry on towards us, into the dark.
-    c.fillStyle = "#211526";
-    c.fillRect(0, 0, w, 2 * h);
-    c.drawImage(room, 0, 0);
-    if (floor.naturalWidth) c.drawImage(floor, 0, h - 24);
-    const shade = c.createLinearGradient(0, h * 0.95, 0, h * 1.42);
-    shade.addColorStop(0, "#21152600");
-    shade.addColorStop(0.4, "#21152690");
-    shade.addColorStop(1, "#211526");
-    c.fillStyle = shade;
-    c.fillRect(0, h * 0.95, w, 1.05 * h);
-  });
+  const picture = document.createElement("canvas");
+  picture.width = w;
+  picture.height = 2 * h;
+  const c = picture.getContext("2d")!;
+  // Below the photo the same boards carry on towards us, into the dark.
+  c.fillStyle = "#211526";
+  c.fillRect(0, 0, w, 2 * h);
+  c.drawImage(room, 0, 0);
+  if (floor.naturalWidth) c.drawImage(floor, 0, h - 24);
+  const shade = c.createLinearGradient(0, h * 0.95, 0, h * 1.42);
+  shade.addColorStop(0, "#21152600");
+  shade.addColorStop(0.4, "#21152690");
+  shade.addColorStop(1, "#211526");
+  c.fillStyle = shade;
+  c.fillRect(0, h * 0.95, w, 1.05 * h);
+  backdrop.show(picture, (map) => pipeline.surface(map, 1.6));
+  lightRoom(room);
 }
 async function startApp() {
   const loading = $("#loading");
@@ -988,11 +963,12 @@ async function startApp() {
   // Send him and the note to the graphics card now, so the first yawn or feed
   // doesn't stutter.
   for (const map of [...monsterTextures, ...sparks.textures]) renderer.initTexture(map);
-  const sample = new T.Mesh(new T.PlaneGeometry(1, 1), paperMaterial);
-  sample.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(12).fill(1), 3));
+  const sample = new T.Mesh(new T.PlaneGeometry(1, 1), sheet.material);
+  sample.geometry.setAttribute("shade", new T.BufferAttribute(new Float32Array(4).fill(1), 1));
+  if (coat.colour.value) coat.surface.value = pipeline.surface(coat.colour.value, 2);
   scene.add(sample);
   fx.warm(renderer);
-  renderer.compile(scene, cam);
+  pipeline.warm(scene, cam);
   scene.remove(sample);
   sample.geometry.dispose();
   drawFrame(performance.now());

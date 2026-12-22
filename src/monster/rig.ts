@@ -1,6 +1,7 @@
 import * as T from "three";
 import data from "./rig.json";
 import { BEND, elbowAt, REST, SHOULDER } from "./arm";
+import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 
 // The character is a stack of soft-edged layers cut from the reference art
 // (see art/build.py). Every vertex keeps its art coordinate, so bending the
@@ -130,20 +131,18 @@ vec3 face(vec2 slope) {
   return n;
 }`;
 
-// Night grade. The art was lit by an overcast day, so it acts as albedo under
-// a warm bedside lamp, cool room fill and moonlight on the outline.
-const light = /* glsl */ `
-uniform float lamp, moon, dim;
-vec3 lit(vec3 c, vec3 n, float edge) {
-  float key = clamp(.52 + .55 * dot(n, normalize(vec3(.42, .5, .72))), 0., 1.2);
-  float under = clamp(.5 + .5 * n.y, 0., 1.);
-  vec3 room = mix(vec3(.36, .33, .56), vec3(.62, .60, .86), under);
-  vec3 col = c * (room * .62 + vec3(1.06, .82, .64) * key * key * .86 * lamp);
-  float back = edge * edge;
-  col += (c * .5 + .12) * vec3(.42, .58, 1.) * back * smoothstep(-.15, .75, dot(n.xy, vec2(-.62, .78))) * 1.15 * moon;
-  col += (c * .7 + .06) * vec3(1., .52, .24) * back * smoothstep(.05, .85, dot(n.xy, vec2(.95, -.05))) * .62 * lamp;
-  return col * dim;
-}`;
+// The same bend as it was a frame ago, to know how far each point has moved since.
+const bends =
+  "pivot move turn stretch brow puff ears drop chewX cheek hat sway breath belly jiggle axis curl toes".split(" ");
+const placed =
+  place +
+  "\nuniform mat4 wasView;" +
+  motionVertex +
+  place
+    .slice(0, place.indexOf("vec3 face("))
+    .replace(/vec2 spin.*\n/, "")
+    .replace("vec3 place(", "vec3 wasPlace(")
+    .replace(new RegExp(`\\b(${bends.join("|")})\\b`, "g"), "was_$1");
 
 // A folded arm is drawn as two pieces that overlap in a round elbow.
 const joint = /* glsl */ `
@@ -162,19 +161,22 @@ const layerVertex = /* glsl */ `
 attribute vec3 bulge;
 varying vec2 art;
 varying vec3 normalW, at;
-${place}
+${placed}
 void main() {
   art = position.xy;
   at = place(position.xy, bulge.x);
   normalW = face(bulge.yz);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(at, 1.);
+  nowAt = projectionMatrix * modelViewMatrix * vec4(at, 1.);
+  wasAt = projectionMatrix * wasView * vec4(wasPlace(position.xy, bulge.x), 1.);
+  gl_Position = nowAt;
 }`;
 
 const layerFragment = /* glsl */ `
-uniform sampler2D colour, shape, aux;
+uniform sampler2D colour, shape, aux, surface;
 uniform vec2 sheet;
 uniform vec4 box, frame;
 uniform float time, gust, fade;
+${motionFragment}
 varying vec2 art;
 varying vec3 normalW, at;
 #ifdef PALM
@@ -183,7 +185,7 @@ uniform float palm;
 uniform vec3 axis;
 ${joint}
 #endif
-${light}
+${pbr}
 vec2 spot(vec4 b, vec4 f, vec2 p) { return (b.xy + clamp(p - f.xy, vec2(-4.), b.zw + 4.)) / sheet; }
 vec3 paint(vec4 b, vec4 f, vec2 p) { vec2 uv = spot(b, f, p); return texture2D(colour, vec2(uv.x, 1. - uv.y)).rgb; }
 float cover(vec4 b, vec4 f, vec2 p) { vec2 uv = spot(b, f, p); return texture2D(shape, vec2(uv.x, 1. - uv.y)).r; }
@@ -191,6 +193,9 @@ float cover(vec4 b, vec4 f, vec2 p) { vec2 uv = spot(b, f, p); return texture2D(
 uniform vec4 smileBox, openBox, chewBox, oohBox, patchFrame;
 uniform float jaw, wide, smile, chewing, ooh, scrunch, joy, pupil, hatGap;
 uniform vec2 lids, gaze, low;
+// How much of this pixel is bare eyeball, and which way that faces.
+float globe = 0.;
+vec3 globeN = vec3(0., 0., 1.);
 float glint(vec2 p, vec2 c, float r) { return 1. - smoothstep(r * .55, r, length(p - c)); }
 vec3 eyeball(vec2 e, float side) {
   float r = length(e);
@@ -237,13 +242,17 @@ vec3 eye(vec3 skin, vec2 p, vec2 c, float side, float shut, float lift) {
   col *= 1. - .62 * exp(-max(0., q.y - edge) / 6.5);
   col *= 1. - .30 * exp(-max(0., cheekUp - q.y) / 3.5);
   skin = mix(skin, col, shown);
+  globe = shown;
+  globeN = normalize(vec3(q.x, -q.y, sqrt(max(45., 900. - r * r))));
   float inside = 1. - smoothstep(29.4 - aa, 29.4 + aa, r);
   // Upper lid: the sleeping lid slides down, keeping its crease and lashes.
   float closing = smoothstep(.02, .16, shut);
   float span = max(1.5, edge + dome);
   float slide = mix(-dome, rest, clamp((q.y + dome) / span, 0., 1.));
   vec3 lid = paint(box, frame, c + vec2(q.x, slide));
-  skin = mix(skin, lid, inside * closing * (1. - smoothstep(edge - aa, edge + aa * .3, q.y)));
+  float shutHere = inside * closing * (1. - smoothstep(edge - aa, edge + aa * .3, q.y));
+  skin = mix(skin, lid, shutHere);
+  globe *= 1. - shutHere;
   float below = q.y - edge, lashes = 0.;
   if (below > -3. && below < 15.) {
     vec3 hair = paint(box, frame, c + vec2(q.x, rest + below));
@@ -251,13 +260,16 @@ vec3 eye(vec3 skin, vec2 p, vec2 c, float side, float shut, float lift) {
     float reach = 1. - smoothstep(38., 46., abs(q.x));
     lashes = dark * reach * smoothstep(.06, .3, shut) * (1. - smoothstep(10., 15., below));
     skin = mix(skin, hair * .7, lashes);
+    globe *= 1. - lashes;
   }
   // Lower lid rides up with the cheek.
   float risen = smoothstep(cheekUp - aa, cheekUp + aa, q.y) * inside * smoothstep(.04, .2, max(lift, joy * shut));
   float fill = clamp((q.y - cheekUp) / max(3., dome - cheekUp), 0., 1.);
   vec3 bag = mix(paint(box, frame, c + vec2(q.x * .7, 6. + 5. * fill)), paint(box, frame, c + vec2(q.x * .8, 27. + 4. * fill)), smoothstep(.1, 1., fill));
   bag *= 1. - .3 * exp(-max(0., q.y - cheekUp) / 1.5);
-  return mix(skin, bag, risen * smoothstep(edge - aa, edge + aa, q.y) * (1. - lashes));
+  risen *= smoothstep(edge - aa, edge + aa, q.y) * (1. - lashes);
+  globe *= 1. - risen;
+  return mix(skin, bag, risen);
 }
 #endif
 #ifdef BODY
@@ -273,6 +285,7 @@ void main() {
   vec2 p = art;
   vec2 rel = spot(box, frame, p);
   vec3 extra = texture2D(aux, vec2(rel.x, 1. - rel.y)).rgb;
+  vec4 relief = texture2D(surface, vec2(rel.x, 1. - rel.y));
   p += (extra.b - .5) * extra.r * gust * vec2(2.6, 1.5) * sin(time * 2.7 + art.y * .035 + art.x * .021);
   vec3 c = paint(box, frame, p);
   float a = cover(box, frame, p);
@@ -283,20 +296,28 @@ void main() {
   a2 *= smoothstep(.05, .45, palm);
   c = mix(c * a, paint(palmBox, palmFrame, p) * a2, palm) / max(.004, mix(a, a2, palm));
   a = max(a, a2) * kept(art);
+  vec2 other = spot(palmBox, palmFrame, p);
+  other.y = 1. - other.y;
+  relief = mix(relief, texture2D(surface, other), palm);
+  extra.r = mix(extra.r, texture2D(aux, other).r, palm);
 #endif
-  float gloss = 0.;
+  float gloss = 0., flatten = 0.;
 #ifdef HEAD
   p = art;
   float scr = scrunch * (1. - smoothstep(.62, 1.05, length((p - vec2(514., 430.)) / vec2(150., 62.))));
   c = eye(c, p, vec2(430., 440.), -1., lids.x, low.x);
   c = eye(c, p, vec2(599., 441.), 1., lids.y, low.y);
+  // The relief is that of his sleeping face, so it gives way wherever another is painted on.
+  flatten = max(max(globe, scr), smoothstep(1.1, .7, min(length(p - vec2(430., 440.)), length(p - vec2(599., 441.))) / 44.) * (1. - min(lids.x, lids.y)));
   c = mix(c, paint(chewBox, patchFrame, p), scr);
   float cheeks = chewing * (1. - smoothstep(.60, 1.02, length((p - vec2(514., 520.)) / vec2(172., 78.))));
   float quiet = 1. - max(smoothstep(.05, .2, jaw), smoothstep(.03, .22, ooh));
   float bow = (p.x - 516.) / 72.;
   vec2 lip = vec2(516. + (p.x - 516.) / mix(.78, 1.06, smile), p.y + (smile - .6) * 9. * (bow * bow - .35));
-  c = mix(c, paint(smileBox, patchFrame, lip), cover(smileBox, patchFrame, lip) * quiet * (1. - smoothstep(.1, .5, chewing)));
+  float smiling = cover(smileBox, patchFrame, lip) * quiet * (1. - smoothstep(.1, .5, chewing));
+  c = mix(c, paint(smileBox, patchFrame, lip), smiling);
   c = mix(c, paint(chewBox, patchFrame, p), cheeks);
+  flatten = max(flatten, max(smiling, cheeks));
   if (jaw > .03) {
     float gape = max(jaw, .06), sag = 12. * bow * bow * (1. - min(1., gape));
     vec2 m = vec2(514. + (p.x - 514.) / (wide * mix(.6, 1., smoothstep(0., .55, jaw))), 489. + (p.y - 489. + sag) / gape);
@@ -333,11 +354,37 @@ void main() {
 #ifdef LEG
   c *= mix(vec3(.24, .15, .32), vec3(1.), smoothstep(-4., 40., 893. - art.y));
 #endif
-  c = lit(c, n, edge * (1. - gloss));
+  // Lean the normal the way the paint's relief runs, however the sheet is bent or turned here.
+  vec2 slope = (relief.xy * 2. - 1.) * (1. - max(flatten, gloss));
+  vec2 dx = dFdx(art), dy = dFdy(art);
+  slope = vec2(slope.x * dx.x - slope.y * dx.y, slope.x * dy.x - slope.y * dy.y) / max(1e-4, length(dx));
+  float fuzz = extra.r, rough = .6;
+#ifdef BAG
+  rough = .46;
+#endif
+#ifdef HAT
+  fuzz = max(fuzz, .4);
+  rough = .8;
+#endif
+  n = normalize(n - vec3(slope * mix(.85, .55, fuzz), 0.));
+  rough = mix(clamp(rough + (relief.z - .62) * .7, .2, 1.), .86, fuzz);
+  float open = mix(1., relief.w, .55 * (1. - max(flatten, gloss)));
+  // Wet: the inside of his mouth, and his eyes.
+  rough = mix(rough, .24, gloss);
+  fuzz *= 1. - gloss;
+#ifdef HEAD
+  n = normalize(mix(n, globeN, globe));
+  rough = mix(rough, .07, globe);
+  fuzz *= 1. - globe;
+  edge *= 1. - globe;
+  // The glints painted in his eyes are reflections of lights, so they shine like them.
+  c *= 1. + .7 * globe * smoothstep(.5, .95, min(c.r, min(c.g, c.b)));
+#endif
+  c = shade(c, n, rough, open, fuzz, edge * (1. - gloss));
   a = smoothstep(.05, .93, a) * fade;
   if (a < .004) discard;
   gl_FragColor = vec4(c, a);
-  #include <colorspace_fragment>
+  motion = vec4(travel(), 1., a);
 }`;
 
 const furVertex = /* glsl */ `
@@ -353,11 +400,11 @@ varying float across;
 uniform vec4 palmBox, palmFrame;
 uniform float palm;
 #endif
-${place}
+${placed}
 #ifdef PALM
 ${joint}
 #endif
-${light}
+${pbr}
 #ifdef BODY
 uniform vec4 armA, armB;
 uniform vec3 chin;
@@ -387,6 +434,7 @@ void main() {
   vec2 tip = dir * len;
   vec2 p = root.xy + tip * s + force * len * s * s + vec2(-dir.y, dir.x) * (seed - .5) * len * .34 * s * s;
   vec3 v = place(p, bulge.x + 9. * s);
+  vec3 moved = wasPlace(p, bulge.x + 9. * s) - v;
   vec3 ahead = place(p + (tip + 2. * force * len * s) * .06, bulge.x + 9. * s);
   vec2 along = ahead.xy - v.xy;
   vec2 side = normalize(vec2(-along.y, along.x) + 1e-5);
@@ -421,19 +469,27 @@ void main() {
   c.a *= kept(root.xy);
 #endif
   float r = length(bulge.yz);
-  col = lit(col, n, smoothstep(.35, 1.15, r) * (.35 + .65 * s));
+  // Strands shade one another towards the root, and shine along their length like hair.
+  col = shade(col, n, .82, mix(.72, 1.04, s), 1., smoothstep(.35, 1.15, r) * (.35 + .65 * s));
+  vec3 strand = normalize(vec3(normalize(along + 1e-5), .35)), halfway = normalize(KEY + vec3(0., 0., 1.));
+  float lean = dot(strand, halfway);
+  col += (c.rgb * .8 + .05) * vec3(1.2, .95, .75) * pow(max(0., 1. - lean * lean), 18.) * max(0., dot(n, KEY)) * s * .3 * lamp;
   float a = smoothstep(0., .22, s) * (1. - pow(s, 3.)) * (.62 + .3 * fract(seed * 5.1)) * smoothstep(.3, .8, c.a);
   tint = vec4(col, a);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(v, 1.);
+  nowAt = projectionMatrix * modelViewMatrix * vec4(v, 1.);
+  wasAt = projectionMatrix * wasView * vec4(v + moved, 1.);
+  gl_Position = nowAt;
   if (seed > density) gl_Position = vec4(2., 2., 2., 1.);
 }`;
 const furFragment = /* glsl */ `
 uniform float fade;
 varying vec4 tint;
 varying float across;
+${motionFragment}
 void main() {
-  gl_FragColor = vec4(tint.rgb, tint.a * fade * (1. - across * across * .75));
-  #include <colorspace_fragment>
+  float a = tint.a * fade * (1. - across * across * .75);
+  gl_FragColor = vec4(tint.rgb, a);
+  motion = vec4(travel(), 1., a);
 }`;
 
 const slope = (f: Depth, x: number, y: number) => [(f(x + 3, y) - f(x - 3, y)) / 6, (f(x, y - 3) - f(x, y + 3)) / 6];
@@ -514,16 +570,30 @@ export function makeRig() {
     colour: picture(),
     shape: picture(),
     aux: picture(),
+    /** Normals, roughness and crevices, worked out from the paint (see surface.ts). */
+    surface: picture(),
     sheet: v2(data.size[0], data.size[1]),
     time: f1(),
     gust: f1(0.5),
     wind: v2(),
     density: f1(1),
     fineness: f1(1),
-    lamp: f1(1),
-    moon: f1(1),
-    dim: f1(1),
+    wasView: { value: new T.Matrix4() },
+    ...sceneLight,
   };
+  // What each bend was a frame ago. Layers that share a bend share its past.
+  const past = new Map<T.IUniform, T.IUniform>();
+  const copy = (value: unknown) => (typeof value === "number" ? value : (value as T.Vector3).clone());
+  const before = (all: Record<string, T.IUniform>) =>
+    Object.fromEntries(
+      bends
+        .filter((name) => all[name])
+        .map((name) => {
+          const now = all[name];
+          if (!past.has(now)) past.set(now, { value: copy(now.value) });
+          return ["was_" + name, past.get(now)!];
+        }),
+    );
   const head = {
     ...bone(514, 578, 26),
     brow: v3(),
@@ -611,7 +681,7 @@ export function makeRig() {
       ...uniforms,
     };
     const options = {
-      uniforms: all,
+      uniforms: { ...all, ...before(all) },
       defines: Object.fromEntries(defines.map((d) => [d, 1])),
       transparent: true,
       depthTest: false,
@@ -654,7 +724,7 @@ export function makeRig() {
   paws.forEach((name, i) => add("stand" + i, name, stands[i], ["LIMB", "PALM"], { order: 10, fur: true, step: 8 }));
   add("body", "body", body, ["BODY"], { order: 12, fur: true });
   feet.forEach((name, i) => add(name, name, legs[i], ["LEG"], { order: 14, fur: true, step: 8 }));
-  add("bag", "bag", bag, [], { order: 16, step: 20 });
+  add("bag", "bag", bag, ["BAG"], { order: 16, step: 20 });
   paws.forEach((name, i) => add(name, name, arms[i], ["LIMB", "PALM"], { order: 18, fur: true }));
   paws.forEach((name, i) => add("fore" + i, name, fores[i], ["LIMB", "PALM", "FORE"], { order: 19, fur: true }));
   add("head", "head", face, ["HEAD"], { order: 20, fur: true, step: 5 });
@@ -719,9 +789,19 @@ export function makeRig() {
   function order(name: string, n: number) {
     meshes[name].forEach((m, i) => (m.renderOrder = n + i * 0.4));
   }
+  /** Call once a frame has been drawn: from here on, this is how he was. */
+  function settle(cam: T.Camera) {
+    cam.updateMatrixWorld();
+    group.updateWorldMatrix(true, false);
+    for (const [now, was] of past)
+      if (typeof now.value === "number") was.value = now.value;
+      else was.value.copy(now.value);
+    shared.wasView.value.multiplyMatrices(cam.matrixWorldInverse, group.matrixWorld);
+  }
   return {
     group,
     ready,
+    settle,
     textures,
     shared,
     head,
