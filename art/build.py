@@ -1,10 +1,10 @@
 """Cut the seated reference art into soft-edged, separately movable layers.
 
-Reads art/*.png (green screen) and writes public/rig/ (and rig.json):
+Reads art/*.png (green screen) and writes public/rig/ and src/monster/rig.json, which says
+where each layer sits in the atlas and in the art:
   atlas.webp  colour for every layer, bled past its edges
   shape.webp  coverage for every layer
   aux.webp    half size: R fur mask, G soft inner volume, B strand noise
-  ../rig.json where each layer sits in the atlas and in the art
   fur.bin     groomed strands: uint16 x, y, angle, length, seed per strand
 
 Needs numpy, scipy, pillow and opencv-python-headless. Run it only when the
@@ -495,7 +495,7 @@ for k, count in COUNT.items():
     blob.append(q)
 np.concatenate(blob).tofile(os.path.join(OUT, "fur.bin"))
 json.dump({"size": [W, H], "layers": {k: {"at": rects[k], "from": list(layers[k][2])} for k in order},
-           "fur": spans}, open(os.path.join(ROOT, "..", "rig.json"), "w"), indent=1)
+           "fur": spans}, open(os.path.join(ROOT, "..", "src", "monster", "rig.json"), "w"), indent=1)
 print("atlas", W, H, {f: os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT)})
 if DEBUG:
     A = atlas[..., 3:] / 255

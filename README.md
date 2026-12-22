@@ -1,22 +1,65 @@
 # Worry Monster
 
-A Vite and Three.js single-page app. Wake the monster, type or dictate a worry, then feed him the note. He stays awake after his reply, ready for another worry, with a smaller logo than on the sleeping screen. There are no accounts or database; `data/total.json` holds one number, the total of worries eaten by everyone.
+Wake the monster, type or dictate a worry, then feed him the note. He stays awake after his reply, ready for another worry, with a smaller logo than on the sleeping screen. There are no accounts. Live at https://worrymonster.bagels.io.
 
-Run `npm ci` and `npm run dev` for local development on port 5183. Run `npm test` for animation tests. With the dev server running, install Chromium with `npx playwright install chromium` and run `npm run test:e2e` for the browser smoke test.
+## Run it
 
-Build with `npm run build`. Serve the contents of `dist/` at the site root or use `npm start` for the local production server. The existing PM2 setup uses port 3301 and the health endpoint at `/up`. Use HTTPS for microphone access outside localhost.
+```sh
+npm ci
+npm run dev -- -p 3301            # http://bagels-dev:3301
+npm run check                     # lint, typecheck, unit tests
+npm run build && PORT=3301 npm run test:e2e # Playwright at phone and desktop widths
+```
+
+Use HTTPS for microphone access outside localhost.
+
+## What is where
+
+| Path                                | What                                                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).     |
+| `src/components/`                   | The help bubble, and `start-monster.tsx`, which starts the scene in the browser.                     |
+| `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check. |
+| `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                |
+| `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                 |
+| `migrations/`                       | Numbered SQL files, applied in order on first use; `PRAGMA user_version` records the last.           |
+| `src/server/env.ts`                 | Environment variables, checked with Zod. The list is in `.env.example`.                              |
+| `art/`                              | Full-quality originals of the art, and the scripts that turn them into his moving parts.             |
+| `public/`                           | Art, his moving parts (`rig/`), sounds and the speech model.                                         |
+| `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                               |
+| `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io runs deploy.sh on push; PM2 runs the app.                               |
+
+Before the database, the total was kept in `data/total.json`. The first request carries it over and leaves that file alone.
+
+## Where it differs from the default stack
+
+The stack and the reasons for it: ~/code/switchboard/docs/STACK.md.
+
+- **No shadcn/ui, icons or light/dark themes.** This is one illustrated scene with its own buttons and paper. Its look is written in `globals.css` against the scene's state (`data-state` on `#app`), on top of Tailwind.
+- **The scene isn't written in React.** It redraws every frame, so `src/monster/main.ts` drives the canvas and the page's markup directly. React renders that markup once and leaves it alone.
+- **No login.** The site is public, so the template's SSO gate is left out.
 
 ## Privacy and audio
 
 Only the total number of worries eaten by everyone is saved, on the server through `/api/count`. Each browser also remembers its own count, which makes him grow a little. The worries themselves never leave the browser. English speech recognition runs in the browser using vosk-browser and the bundled Vosk small English US 0.15 model (Apache 2.0). Voice input downloads the model on demand. The safety check uses a local phrase list and cannot identify every unsafe situation. The help link opens a separate website.
 
-The lullaby is queued on page load. Some browsers require interaction before audible playback. Voice replies in `replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
+The lullaby is queued on page load. Some browsers require interaction before audible playback. Voice replies in `src/monster/replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
 
 ## Art
 
 `art/` holds the full-quality originals. The page loads smaller WebP copies from `public/img/`, so after changing an original, export it again at about quality 90.
 
-The seated reference art supplies the textures for front-facing articulated meshes. Open `/sleep-options.html` to compare alternative sleep animations.
+The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding and works out the lighting. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`. Both need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
+
+| File in `src/monster/` | What                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `idle.ts`              | What he does while he waits, as targets for each part of him.                              |
+| `monster.ts`           | The performance: turns what is happening into targets, then lets springs carry the weight. |
+| `rig.ts`, `arm.ts`     | Drawing: bends the layers, paints his face, grows and lights the fur, solves his reaches.  |
+| `motion.ts`            | Springs, blinks and lip sync. It reads the recorded voices, so his mouth fits the words.   |
+| `sparks.ts`            | Small floating things: Zs, dust, crumbs, hearts and confetti.                              |
+
+Open `/sleep-options.html` to compare alternative sleep animations.
 
 ### Favicon prompt
 

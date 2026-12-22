@@ -1,0 +1,72 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// textContent, as innerText is empty while the splash still hides the badge.
+const eaten = async (page: Page) => Number.parseInt((await page.locator("#count").textContent())!.replaceAll(",", ""));
+const noSidewaysScroll = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+let errors: string[];
+test.beforeEach(({ page }) => {
+  errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+test("health check answers", async ({ request }) => {
+  expect((await request.get("/up")).ok()).toBe(true);
+});
+
+test("the splash stays until his art and voice are ready", async ({ page }) => {
+  const held: { release: () => void; seen: Promise<void> }[] = [];
+  for (const asset of ["atlas.webp", "reply-20.mp3"]) {
+    const gate = Promise.withResolvers<void>();
+    const seen = Promise.withResolvers<void>();
+    held.push({ release: gate.resolve, seen: seen.promise });
+    await page.route("**/" + asset, async (route) => {
+      seen.resolve();
+      await gate.promise;
+      await route.continue();
+    });
+  }
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await Promise.all(held.map(({ seen }) => seen));
+  for (const { release } of held) {
+    await page.waitForTimeout(750);
+    await expect(page.locator("#loading")).toBeVisible();
+    await expect(page.locator("#wake")).toBeHidden();
+    release();
+  }
+  await expect(page.locator("#wake")).toBeVisible();
+  await expect(page.locator("#loading")).toBeHidden();
+});
+
+test("wake him, get real help for a serious worry, and feed him an everyday one", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#badge")).not.toHaveAttribute("data-waiting");
+  const before = await eaten(page);
+  await noSidewaysScroll(page);
+  await page.click("#wake");
+
+  await page.fill("textarea", "I want to hurt myself");
+  await page.click("#feed");
+  await expect(page.getByRole("link", { name: "Find a helpline" })).toBeVisible();
+  await page.click("#back");
+
+  await page.fill("textarea", "tomorrow");
+  await noSidewaysScroll(page);
+  await page.click("#feed");
+  await expect(page.locator("#again")).toBeVisible();
+  await expect.poll(() => eaten(page)).toBe(before + 1);
+  // Afterwards he goes home by himself, still awake.
+  await expect(page.locator("#again")).toBeHidden();
+  await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
+});
+
+test("still starts with reduced motion and missing files", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/floor.webp", (route) => route.abort());
+  await page.route("**/gulp.mp3", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.locator("#wake")).toBeVisible();
+  await expect(page.locator("#loading")).toBeHidden();
+});
