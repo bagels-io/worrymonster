@@ -185,7 +185,7 @@
       background: linear-gradient(#fffaed 27px, #e7dece 27px) 0 22px / 100% 28px;
     }
     p {
-      margin: 18px 0;
+      margin: 14px 0 12px;
     }
     p:before {
       content: "";
@@ -209,6 +209,11 @@
         font-size: 17px;
         padding: 13px 18px;
       }
+    }
+    /* Low enough for the reply to fit under his feet, as he doesn't move to make room for it,
+       but not so low that it seems to come from the floor. */
+    &[data-state="happy"] main {
+      bottom: calc(max(2%, env(safe-area-inset-bottom)) + 54px);
     }
     &[data-state="idle"] main {
       width: 94%;
