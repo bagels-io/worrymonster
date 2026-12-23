@@ -91,6 +91,17 @@ Every material writes two things: its colour in linear light, and how far that p
 
 Open `/sleep-options.html` to compare alternative sleep animations.
 
+## The realistic mockup
+
+`/unreal` is a mockup of him with film-quality fur and light, standing in for an Unreal Engine 5.9 version, which can't be built on this machine. It plays short films over a still of the room and leaves the total of worries alone. The films are made in `art/unreal/` with Blender 5 (Cycles), in this order; each script's usage is at its top:
+
+1. `shape.py` models his body and grows his fur.
+2. `scene.py` builds the room around him and draws it. `poses.py` says what he does in each film.
+3. `finish.py` cleans off the noise, then adds the glow and film colours.
+4. `films.py` makes the films and the still, in `public/img/unreal/`.
+
+The floorboards, fabrics and some of the furniture are from [Poly Haven](https://polyhaven.com) (CC0).
+
 ## Easter eggs
 
 - **Magic words**, when they are the whole note: dragon, boo, disco, party time, bubbles, rainbow, yay, space, snow, thank you and good night, with a few other spellings of each in `magic.ts`. "Abracadabra" picks one. Every tenth worry gets fireworks.
