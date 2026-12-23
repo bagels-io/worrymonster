@@ -5,7 +5,6 @@ import * as T from "three";
 import { makeBackdrop } from "./backdrop";
 import { cueClock } from "./cues";
 import { danger } from "./danger";
-import { fitInput } from "./fit";
 import { makeFoley } from "./foley";
 import { makeFx } from "./fx";
 import type { Prop } from "./idle";
@@ -45,7 +44,9 @@ type Reply = `reply-${string}`;
 export type Sound = (typeof sounds)[number] | Reply;
 type Paper = {
   mesh: T.Mesh<T.PlaneGeometry>;
-  noteHeight: number;
+  /** The size it was as a note on the page. */
+  width: number;
+  height: number;
   rest: Float32Array;
   ball: number[];
 };
@@ -68,6 +69,7 @@ let tickle: Tickle = "squeak",
 const pickReply = shuffleBag([...replies.keys()]);
 const $ = <E extends Element = HTMLElement>(s: string) => document.querySelector<E>(s)!,
   app = $("#app"),
+  note = $("#note"),
   input = $<HTMLTextAreaElement>("textarea"),
   pet = $<HTMLButtonElement>("#pet");
 // next/font may rename the families, so read the names it gave them.
@@ -141,12 +143,13 @@ for (const event of ["pointerdown", "keydown", "touchend", "click"])
 unlockAudio();
 function play(name: Sound, rate = 1) {
   const buffer = buffers[name];
-  if (!buffer || state === "safe") return;
+  if (!buffer || state === "safe") return null;
   const s = ctx.createBufferSource();
   s.buffer = buffer;
   s.playbackRate.value = rate;
   s.connect(gain);
   s.start();
+  return s;
 }
 // The sounds of whatever he is doing. Things he does by himself go on all day, so those are soft.
 let snored = 0,
@@ -166,16 +169,17 @@ function soundOut(guest: boolean) {
 // Lip movement for each recorded reply, measured the first time it is used.
 const tracks: Partial<Record<Sound, Track>> = {};
 let track: Track | null = null,
-  spokenFrom = 0;
+  spokenFrom = 0,
+  reply: AudioBufferSourceNode | null = null;
 function speak(name: Sound) {
-  play(name);
+  reply = play(name);
   const b = buffers[name];
   if (b) tracks[name] ??= mouthTrack(b.getChannelData(0), b.sampleRate);
   track = tracks[name] ?? babble(2.4);
   spokenFrom = performance.now() / 1000 + (ctx.outputLatency || 0);
 }
 let listening = false;
-const cancelVoice = setupVoice(input, $<HTMLButtonElement>("#mic"), $<HTMLOutputElement>("#status"), ctx, (v) => {
+const cancelVoice = setupVoice(note, ctx, (v) => {
   listening = v;
   if (v) shows.stop();
   volume();
@@ -187,7 +191,7 @@ $("#sound").onclick = () => {
   muted = !muted;
   volume();
   $("#sound").setAttribute("aria-label", muted ? "Turn sound on" : "Mute sound");
-  $("#waves").setAttribute("d", muted ? "M16 9l6 6m0 -6l-6 6" : "M15 8q4 4 0 8M18 5q7 7 0 14");
+  $("#sound").toggleAttribute("data-muted", muted);
 };
 function createRenderer() {
   try {
@@ -260,10 +264,8 @@ let pointer = [0, 0, -99];
 onpointermove = (e) => {
   pointer = [e.clientX / W - 0.5, e.clientY / H - 0.5, performance.now() / 1000];
 };
-let homeTimer: ReturnType<typeof setTimeout> | undefined,
-  shownAt = 0;
+let shownAt = 0;
 function show(next: State) {
-  clearTimeout(homeTimer);
   state = next;
   shownAt = performance.now() / 1000;
   if (next === "safe") {
@@ -295,7 +297,7 @@ let hatTap = -10,
   typed = -10;
 input.addEventListener("input", () => {
   typed = performance.now() / 1000;
-  fitInput(input);
+  if (!input.value) delete note.dataset.spoken;
 });
 // Bubbles and balloons pop when touched, wherever they are. That touch does nothing else.
 let popped = -10,
@@ -349,7 +351,7 @@ pet.onclick = (event) => {
   if (event.detail && stage && !reduced.matches) {
     const { x, y } = onScreen(event);
     const near = (p: Point, k: number) => Math.hypot(p.x - x, p.y - y) < Math.max(20, size * k);
-    if (stage.horns.some((horn) => near(horn, 0.085))) return shows.candles(now);
+    if (stage.horns.some((horn) => near(horn, 0.1))) return shows.candles(now);
     if (near(stage.nose, 0.055) && !shows.playing) {
       synth.boop();
       jig = -10;
@@ -403,6 +405,39 @@ $("#back").onclick = () => {
 // One material for every note: a new one each time would be compiled again,
 // which stalls the animation just as he is fed.
 const sheet = makePaper(texture(1, 1, () => {}));
+// The scrap of paper as it looks on the page, torn edge and all. Long worries are written smaller, to fit.
+function drawScrap(scrap: HTMLElement, lead: string, text: string) {
+  const { offsetWidth: w, offsetHeight: h } = scrap,
+    k = 840 / w;
+  return texture(840, Math.round(h * k), (c) => {
+    c.scale(k, k);
+    c.beginPath();
+    for (const [, x, y] of getComputedStyle(scrap, ":before").clipPath.matchAll(/([\d.]+)(?:%|px) ([\d.]+)(?:%|px)/g))
+      c.lineTo((+x * w) / 100, (+y * h) / 100);
+    c.clip();
+    c.fillStyle = "#fffaed";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = "#cfdbe8";
+    for (let y = 11; y < h; y += 30) c.fillRect(0, y, w, 1);
+    c.fillStyle = "#e8a0a0aa";
+    c.fillRect(14, 0, 1, h);
+    c.fillStyle = "#422f52";
+    const write = (size: number) => {
+      c.font = `bold ${size}px ${font("nunito")}`;
+      const lines = lead ? [lead, ""] : [""];
+      for (const word of text.split(/\s+/)) {
+        const longer = `${lines.at(-1)} ${word}`.trim();
+        if (lines.at(-1) && c.measureText(longer).width > w - 48) lines.push(word);
+        else lines[lines.length - 1] = longer;
+      }
+      return lines;
+    };
+    const large = write(21),
+      fits = large.length <= 3,
+      lines = fits ? large : write(14);
+    lines.forEach((line, i) => c.fillText(line, 26, fits ? 37 + i * 30 : 30 + i * 18, w - 48));
+  });
+}
 // The shape of the crumpled note: flat facets, cut across by a few deep creases.
 function scrunchUp(rest: Float32Array) {
   const facing = () => new T.Vector3().randomDirection();
@@ -430,28 +465,21 @@ $("#feed").onclick = () => {
   jig = hatTap = bagTap = -10;
   const text = input.value.trim();
   if (!text) return input.focus();
+  // What the scrap on the page says, which is what he picks up.
+  const lead = note.dataset.spoken === undefined ? $("#lead").textContent : "";
   input.value = "";
-  fitInput(input);
+  delete note.dataset.spoken;
   if (danger(text)) {
     show("safe");
     return;
   }
-  const r = $("#note").getBoundingClientRect();
+  const scrap = $("#scrap"),
+    r = scrap.getBoundingClientRect(),
+    { offsetWidth: width, offsetHeight: height } = scrap;
   origin = H / 2 - r.y - r.height / 2;
   const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 44, 44), sheet.material);
   sheet.follow(mesh);
-  sheet.uniforms.map.value = texture(840, 300, (c) => {
-    c.fillStyle = "#fff9e9";
-    c.fillRect(0, 0, 840, 300);
-    c.fillStyle = "#e7dece";
-    for (let y = 58; y < 300; y += 46) c.fillRect(0, y, 840, 2);
-    c.font = "bold 34px " + font("nunito");
-    c.fillStyle = "#483452";
-    Array.from(text.replace(/\s/g, " "))
-      .join("")
-      .match(/\S{34}|.{1,34}(?=\s|$)/gu)!
-      .forEach((l, i) => c.fillText(l.trim(), 30, 50 + i * 46, 780));
-  });
+  sheet.uniforms.map.value = drawScrap(scrap, lead ?? "", text);
   scene.add(mesh);
   mesh.renderOrder = 30;
   mesh.frustumCulled = false;
@@ -459,7 +487,7 @@ $("#feed").onclick = () => {
   mesh.geometry.setAttribute("shade", new T.BufferAttribute(new Float32Array(a.count).fill(1), 1));
   const rest = Float32Array.from(a.array);
   const ball = scrunchUp(rest);
-  paper = { mesh, rest, ball, noteHeight: r.height };
+  paper = { mesh, rest, ball, width, height };
   meal = pickMeal();
   // Some worries are spicy. Never for someone whose worry is about fire.
   const still = reduced.matches;
@@ -504,21 +532,21 @@ function finish() {
       { duration: 530, easing: "ease-out" },
     );
   const last = word ? showReply[word] : burst === "fire" ? spicyReply : pickReply();
-  $("p").textContent = replies[last];
+  $("#reply").textContent = replies[last];
 
   show("happy");
   speak(voice(last));
-  homeTimer = setTimeout(
-    () => {
-      if (state === "happy") {
-        hatTap = bagTap = jig = -10;
-        bonus = null;
-        show("idle");
-      }
-    },
-    Math.max(3000, (buffers[voice(last)]?.duration || 0) * 1000 + 80),
-  );
 }
+// His reply stays up until it is tapped, however long that takes to read.
+$("#letter").onclick = (event) => {
+  if (state !== "happy") return;
+  reply?.stop();
+  hatTap = bagTap = jig = -10;
+  bonus = null;
+  show("idle");
+  // Someone at a keyboard carries on from where the note was. On a phone this would open the keyboard.
+  if (!event.detail) input.focus();
+};
 const scatter = (bit: { x: number; y: number }) => {
   bit.x = Math.random();
   bit.y = Math.random();
@@ -678,12 +706,12 @@ function decorate({ t, u, still, phase, guest, props, mouth }: Air) {
 }
 
 type Flight = { u: number; f: number; still: boolean; trackX: number; trackY: number; mouth: [number, number] };
-function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, trackX, trackY, mouth }: Flight) {
+function foldPaper({ mesh, rest, ball, width, height }: Paper, { u, f, still, trackX, trackY, mouth }: Flight) {
   const lift = still ? 0 : smooth(u / 0.34),
     k = still ? 0 : smooth((u - 0.3) / 0.5);
   const fold = Math.sin(k * Math.PI);
   const a = mesh.geometry.attributes.position;
-  const w = W * 0.94 * (1 - 0.27 * lift),
+  const w = width * (1 - 0.1 * lift),
     diameter = Math.min(72, size * 0.23);
   for (let i = 0; i < a.count; i++) {
     const j = i * 3,
@@ -698,7 +726,7 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
     const curl = Math.sin(Math.PI * clamp(u / 0.42)) * (still ? 0 : 1);
     const sheet = [
       x * w * (1 - 0.46 * fold),
-      y * noteHeight * (1 - 0.2 * fold) - curl * 34 * x * x,
+      y * height * (1 - 0.2 * fold) - curl * 34 * x * x,
       ridge * 31 + lift * 16 * (x * x + y * y) + curl * 26 * Math.sin(x * 5 + u * 9),
     ];
     for (let h = 0; h < 3; h++) a.array[j + h] = sheet[h] * (1 - gather) + diameter * ball[j + h] * gather;
@@ -724,7 +752,8 @@ function foldPaper({ mesh, rest, ball, noteHeight }: Paper, { u, f, still, track
   mesh.rotation.set(
     lift * 0.22 + f * 4.2,
     k * 2.4 + f * 3,
-    -lift * 0.07 + fold * 0.26 - side * f * (meal === "zigzag" ? 8 : 4.8),
+    // The scrap on the page is tilted too.
+    0.035 - lift * 0.105 + fold * 0.26 - side * f * (meal === "zigzag" ? 8 : 4.8),
   );
 }
 function tossPaper({ mesh }: Paper) {
@@ -791,7 +820,7 @@ function drawFrame(ms: number) {
     ? H * 0.79
     : state === "safe"
       ? Math.min(H * 0.76, H * 0.91 - 188)
-      : Math.min(H * 0.795, H * 0.95 - 134);
+      : Math.min(H * 0.795, H - 210);
   const target =
     Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) *
     (1 + 0.03 * Math.min(grown, 10));

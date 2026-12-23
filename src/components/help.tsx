@@ -12,7 +12,7 @@ const steps = [
   },
 ];
 
-/** The "?" button and what it explains. src/monster/main.ts opens and closes it. */
+/** The "?" flag and what it explains. src/monster/main.ts opens and closes it. */
 export function Help() {
   return (
     <div id="helpWrap">
@@ -22,9 +22,7 @@ export function Help() {
         aria-expanded="false"
         aria-controls="about"
         aria-describedby="about"
-      >
-        ?
-      </button>
+      />
       <div id="about" role="tooltip" hidden>
         {steps.map(({ text, icon }) => (
           <div key={text}>

@@ -16,6 +16,7 @@ const kinds = [
   "ring",
   "ball",
   "rainbow",
+  "halo",
 ] as const;
 export type Kind = (typeof kinds)[number];
 export type RGB = readonly [number, number, number];
@@ -31,6 +32,8 @@ export type Look = {
   age?: number;
   seed?: number;
   sprite?: Sprite;
+  /** How far a flame's tip is blown to its right, as a share of its height. */
+  bend?: number;
   /** Drawn behind the monster. */
   behind?: boolean;
   /** 0 paints over what is there, 1 only adds light to it. */
@@ -414,6 +417,11 @@ void main(){
   wasAt=vec4((at-more.zw)/(view*.5),0.,1.);
   gl_Position=nowAt;
 }`;
+// A flame's square is this much bigger than the flame, so its tongues can stray without being cut off:
+// in half widths, in heights, and how much of that height is below its root.
+const flameWide = "2.4",
+  flameTall = "1.4",
+  flameRoot = "0.1";
 const fragmentShader = `
 uniform sampler2D noise;
 uniform sampler2D sheet;
@@ -445,27 +453,42 @@ void main(){
     a=f*f*(.45+.55*f)+.6*smoothstep(.16,.0,r);
     c=mix(c,vec3(1.),.75*smoothstep(.2,.0,r));
     gain=1.+1.6*rest.x*smoothstep(.5,.0,r);
-  }else if(kind<1.5){ // flame: base at the bottom, tip at the top
-    float h=p.y*.5+.5;
-    float slow=texture2D(noise,vec2(p.x*.16+seed,h*.34-time*.62+seed)).r-.5;
-    float fast=texture2D(noise,vec2(p.x*.42+seed*3.1,h*.72-time*1.35)).g-.5;
-    float x=p.x+slow*1.5*h*h+fast*.5*h;
-    float wide=.95*pow(h+.004,.42)*pow(max(0.,1.-h),.72);
-    float v=1.-abs(x)/max(.001,wide)+fast*1.5*h-.1*h;
-    a=smoothstep(0.,.34,v)*smoothstep(1.,.86,h);
-    c=burn(clamp(v*(1.22-.72*h),0.,1.));
-    // A wick burns blue at its root.
-    c=mix(c,vec3(.32,.5,1.),smoothstep(.2,.0,h)*.5*age);
+  }else if(kind<1.5){ // flame: h is 0 at the root and 1 at the tip, with room around it for stray tongues
+    float h=(p.y*.5+.5)*${flameTall}-${flameRoot},up=max(0.,h),x=p.x*${flameWide}-rest.y*up*up;
+    // It sways as a whole, more towards the tip, then the air rushing up it tears at its edges.
+    float sway=texture2D(noise,vec2(seed,up*.2-time*.42)).r-.5;
+    x+=sway*1.7*up*up;
+    float curl=texture2D(noise,vec2(x*.13+seed*2.3,up*.3-time*.6)).g-.5;
+    float lick=texture2D(noise,vec2(x*.2+seed+curl*.22,up*.42-time*1.05)).r-.5;
+    float fine=texture2D(noise,vec2(x*.46+seed*3.1+curl*.3,up*.85-time*1.9)).g-.5;
+    float wide=1.32*sqrt(max(0.,h+${flameRoot}*.8))*pow(max(0.,1.-h),.8);
+    float ragged=smoothstep(.08,.75,h);
+    float v=wide-sqrt(x*x+.03)+.1+(lick*1.5+fine*.6)*ragged-.3*smoothstep(.7,1.2,h);
+    a=smoothstep(0.,.2,v)*smoothstep(${flameTall}-${flameRoot},1.,h)*smoothstep(1.,.85,abs(p.x));
+    // White hot low in the middle, cooling to its edges and as it climbs.
+    float heat=clamp(v*1.6+fine*.35*ragged,0.,1.)*(1.1-.72*smoothstep(.2,1.05,h));
+    c=burn(heat);
+    gain=.95+1.3*smoothstep(.55,1.,heat);
+    // A wick burns blue and see-through at its root.
+    float root=smoothstep(.24,-.02,h)*age;
+    c=mix(c,vec3(.2,.38,1.),root*.75*smoothstep(.75,.1,heat*(.6+h)));
+    a*=1.-.45*root;
+    // Fire is thin where it starts, whatever it starts from.
+    a*=smoothstep(-${flameRoot},.2,h);
   }else if(kind<3.5){ // a rolling ball of fire, or the smoke it leaves
     vec2 q=p*.2+vec2(seed,seed*1.7);
     float n=.62*texture2D(noise,q+vec2(0.,-time*.07)).r+.38*texture2D(noise,q*2.3+vec2(time*.05,0.)).g;
-    float v=1.-r+(n-.5)*1.45;
     if(kind<2.5){
-      v-=age*age*.85;
-      a=smoothstep(0.,.3,v)*smoothstep(1.,.8,r);
-      c=burn(clamp(v*1.25,0.,1.)*(1.-.78*age));
-      gain=1.+2.4*(1.-age)*clamp(v,0.,1.);
+      // Folds within folds: bright where it is still burning, dark and torn where it has burnt out.
+      float fold=texture2D(noise,p*.34+vec2(seed*2.7+n*.35,seed-time*.3+n*.3)).g;
+      float ridge=1.-abs(2.*fold-1.);
+      float v=1.-r+(n-.5)*1.5+(ridge-.6)*.55-age*age*.8;
+      a=smoothstep(0.,.42,v)*smoothstep(1.,.75,r)*(1.-.45*age);
+      float heat=clamp(v*.9,0.,1.)*(.45+.75*ridge)*(1.12-.95*age);
+      c=burn(clamp(heat,0.,1.));
+      gain=.9+1.5*(1.-age)*smoothstep(.55,1.,heat);
     }else{
+      float v=1.-r+(n-.5)*1.45;
       a=smoothstep(.12,.95,v)*smoothstep(1.,.7,r);
       c*=.72+.5*n+.12*p.y;
       n3=dome(p+(n-.5)*.9);
@@ -523,11 +546,14 @@ void main(){
     extra=mirrored(reflect(vec3(0.,0.,-1.),tile),.06)*(.35+wink)*smoothstep(1.,.965,r)*tint.a;
     gain=1.+1.6*wink;
     a=smoothstep(1.,.965,r);
-  }else{ // rainbow: drawn from left to right as it ages
+  }else if(kind<10.5){ // rainbow: drawn from left to right as it ages
     float band=(r-.62)/.36;
     float sweep=(atan(p.y,-p.x)+.12)/3.38;
     a=smoothstep(0.,.13,band)*smoothstep(1.,.87,band)*smoothstep(0.,.08,age-sweep)*smoothstep(-.16,.3,p.y);
     c=mix(hue(-(1.-band)*.8),vec3(1.),.2);
+  }else{ // halo: the air lit up around a fire, with no bright middle of its own
+    float f=max(0.,1.-r);
+    a=f*f*(.4+.6*f);
   }
   a*=tint.a;
   if(a<.003)discard;
@@ -657,13 +683,19 @@ export function makeFx(scene: T.Scene) {
     const i = to.used++;
     const [r, g, b] = look.color ?? white;
     const [box, paint, life, more] = to.buffers;
-    box.setXYZW(i, x, y, w, h);
+    if (kind === "flame") {
+      const tall = Number(flameTall),
+        up = h * (tall / 2 - Number(flameRoot) - 0.5),
+        turn = look.turn ?? 0;
+      box.setXYZW(i, x - Math.sin(turn) * up, y + Math.cos(turn) * up, w * Number(flameWide), h * tall);
+    } else box.setXYZW(i, x, y, w, h);
     paint.setXYZW(i, r, g, b, (look.alpha ?? 1) * share);
     life.setXYZW(i, look.turn ?? 0, kinds.indexOf(kind), look.age ?? 0, look.seed ?? 0);
     more.setXYZW(
       i,
       look.light ?? 0,
-      look.sprite ? sprites.indexOf(look.sprite) : 0,
+      // In half widths of the flame, as its shader measures.
+      kind === "flame" ? ((look.bend ?? 0) * 2 * h) / w : look.sprite ? sprites.indexOf(look.sprite) : 0,
       (look.vx ?? 0) * step,
       (look.vy ?? 0) * step,
     );

@@ -28,9 +28,15 @@ export default function Home() {
   for (const name of art)
     preload(asset(`${name}.webp`), { as: "image", crossOrigin: name.startsWith("/rig") ? "anonymous" : undefined });
   preload(asset("/img/logo-parts.webp"), { as: "image" });
+  preload(asset("/img/flags.webp"), { as: "image" });
   preload(asset("/rig/fur.bin"), { as: "fetch", crossOrigin: "anonymous" });
   return (
-    <div id="app" data-state="sleep" data-loading="">
+    <div
+      id="app"
+      data-state="sleep"
+      data-loading=""
+      style={{ "--flags": `url("${asset("/img/flags.webp")}")` } as CSSProperties}
+    >
       <div id="loading" role="status">
         <svg width="86" height="76" viewBox="0 0 86 76" fill="#ffda84" aria-hidden="true">
           <path d="M47 7a31 31 0 1 0 24 47A29 29 0 0 1 47 7" />
@@ -69,22 +75,15 @@ export default function Home() {
             <b id="count" /> worries eaten
           </span>
         </span>
-        <Help />
-        <button id="sound" aria-label="Mute sound">
-          <svg
-            viewBox="0 0 24 24"
-            width="23"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M11 4 5 9H2v6h3l6 5z" />
-            <path id="waves" d="M15 8q4 4 0 8M18 5q7 7 0 14" />
+        {/* The string and the flags on it, whose pictures are part of the drawing (art/flags.mjs). */}
+        <div id="flags">
+          <svg viewBox="0 0 186 24" aria-hidden="true">
+            <path fill="none" stroke="#e7d3ac" strokeWidth="2.5" d="M0-2Q93 24 186-2" />
           </svg>
-        </button>
-        <Share />
+          <Help />
+          <button id="sound" aria-label="Mute sound" />
+          <Share />
+        </div>
       </header>
       <h1>
         <Logo />
@@ -93,35 +92,71 @@ export default function Home() {
       <main aria-live="polite">
         <button id="wake">Tap to wake him</button>
         <section id="note" hidden>
-          <textarea
-            rows={1}
-            aria-label="Your worry"
-            autoComplete="off"
-            spellCheck={false}
-            autoCorrect="off"
-            maxLength={140}
-            placeholder="What's bothering you?"
-          />
-          <button id="mic" aria-label="Speak your worry" aria-pressed="false">
-            <svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <rect x="9" y="2" width="6" height="13" rx="3" />
-              <path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6" />
-            </svg>
-          </button>
+          <label id="scrap">
+            <span id="lead">I&apos;m worried about</span>
+            <textarea
+              rows={2}
+              aria-label="Your worry"
+              autoComplete="off"
+              spellCheck={false}
+              autoCorrect="off"
+              maxLength={140}
+              placeholder="…"
+            />
+            {/* What he hears, instead of the textarea while listening: the words so far and how loud they are. */}
+            <span id="live" aria-hidden="true">
+              <span />
+            </span>
+            <span id="wave" aria-hidden="true">
+              {Array.from({ length: 26 }, (_, i) => (
+                <i key={i} />
+              ))}
+            </span>
+          </label>
           <output id="status" />
-          <button id="feed">Feed him</button>
+          <div id="tools">
+            <button id="mic" aria-label="Speak your worry" aria-pressed="false">
+              <svg
+                width="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              >
+                <rect x="9" y="2" width="6" height="13" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6" />
+              </svg>
+            </button>
+            <button id="feed">Feed him</button>
+          </div>
+          <div className="hint">
+            <svg width="16" viewBox="0 0 24 24" fill="none" stroke="#ffda84" strokeWidth="2.4" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3" />
+            </svg>
+            Just between you and him
+          </div>
         </section>
         <section id="done" hidden>
-          <p />
+          <button id="letter">
+            <span id="reply" />
+            <small>
+              love, your Worry Monster
+              <svg width="16" viewBox="0 0 24 22" aria-hidden="true">
+                <path fill="#f08fa0" d="M12 21 4 13C-3 6 6 0 12 7c6-7 15-1 8 6Z" />
+              </svg>
+            </small>
+          </button>
+          <div className="hint">Tap the note when you&apos;re ready</div>
         </section>
         <section id="safe" role="alert" hidden>
-          This one&apos;s too important for a monster. Please talk to a real person,
-          <br />
-          <a href="https://findahelpline.com" rel="noreferrer">
-            Find a helpline
-          </a>
-          <br />
-          <button id="back">Back</button>
+          <p>That&apos;s too big for me to eat. Please tell a real person. I&apos;ll be right here.</p>
+          <div>
+            <button id="back">Back</button>
+            <a href="https://findahelpline.com" rel="noreferrer">
+              Find a helpline
+            </a>
+          </div>
         </section>
       </main>
       <small id="version" aria-label="App version">

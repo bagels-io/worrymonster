@@ -23,26 +23,13 @@ const places = [
 ];
 
 /**
- * The share button and its menu, which the browser opens and closes. src/monster/main.ts copies the
+ * The share flag and its menu, which the browser opens and closes. src/monster/main.ts copies the
  * link, and shows "More…" where the device has a share sheet of its own.
  */
 export function Share() {
   return (
     <>
-      <button id="share" aria-label="Share Worry Monster" popoverTarget="shareMenu">
-        <svg
-          viewBox="0 0 24 24"
-          width="23"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 15V3M7.5 7 12 2.5 16.5 7M6 11H4v10h16V11h-2" />
-        </svg>
-      </button>
+      <button id="share" aria-label="Share Worry Monster" popoverTarget="shareMenu" />
       <div id="shareMenu" popover="auto" role="group" aria-label="Share Worry Monster">
         {places.map(({ name, href, icon }) => (
           <a key={name} href={href} target="_blank" rel="noopener noreferrer">

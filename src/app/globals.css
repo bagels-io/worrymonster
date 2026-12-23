@@ -70,23 +70,55 @@
       padding: var(--header-top) 4vw;
       align-items: center;
     }
-    #help,
-    #sound,
-    #share {
-      background: #16182f99;
-      border: 1px solid #fff4;
-      backdrop-filter: blur(8px);
-      border-radius: 40px;
-      padding: 10px 17px;
-      font-size: 14px;
+    /* Three flags on a string, hung from the top corner. Each is one picture out of --flags. */
+    #flags {
+      position: absolute;
+      top: 0;
+      right: 0;
+      z-index: 4;
+      width: 186px;
+      padding: 0 12px;
+      box-sizing: border-box;
+      display: flex;
+      justify-content: space-between;
+    }
+    #flags > svg {
+      position: absolute;
+      inset: 0 0 auto;
+      width: 100%;
+      overflow: visible;
+      filter: drop-shadow(0 2px 2px #0d071a77);
     }
     #help,
     #sound,
     #share {
-      display: grid;
-      padding: 10px;
-      color: white;
+      --hang: 0deg;
+      display: block;
+      position: relative;
+      width: 50px;
+      height: 66px;
+      padding: 0;
+      margin-top: 3px;
+      border-radius: 6px 6px 25px 25px;
+      background: var(--flags) 0 0 / 400% 100%;
       box-shadow: none;
+      filter: drop-shadow(0 4px 4px #0d071a77);
+      transform-origin: 50% 3px;
+      rotate: var(--hang);
+    }
+    #help {
+      --hang: 5deg;
+    }
+    #sound {
+      margin-top: 7px;
+      background-position-x: calc(100% / 3);
+    }
+    #sound[data-muted] {
+      background-position-x: calc(200% / 3);
+    }
+    #share {
+      --hang: -5deg;
+      background-position-x: 100%;
     }
     h1 {
       position: absolute;
@@ -127,7 +159,8 @@
         top: max(-2dvh, calc(var(--header-top) + 26px - var(--logo-width) * 0.21));
       }
     }
-    button {
+    button,
+    #safe a {
       cursor: pointer;
       border: 0;
       background: #ffdb88;
@@ -169,28 +202,17 @@
     section {
       position: relative;
     }
-    #note,
-    p,
-    #safe {
-      box-sizing: border-box;
-      width: 100%;
-      padding: 16px;
-      border: 0;
+    /* He says it: a bubble that points up at him. */
+    p {
+      position: relative;
+      margin: 0 0 14px;
+      padding: 16px 18px;
       background: #fff9e9;
       border-radius: 20px;
       color: #422f52;
       box-shadow: 0 6px 24px #190c2344;
-      font: 700 18px/24px var(--font-nunito);
-    }
-    #note {
-      padding: 22px 0;
-      font-size: 20px;
-      line-height: 28px;
-      text-align: left;
-      background: linear-gradient(#fffaed 27px, #e7dece 27px) 0 22px / 100% 28px;
-    }
-    p {
-      margin: 14px 0 12px;
+      font: 700 18px/25px var(--font-nunito);
+      text-wrap: balance;
     }
     p:before {
       content: "";
@@ -201,13 +223,35 @@
       border-bottom-color: #fff9e9;
       border-top: none;
     }
-
-    #back {
-      background: #ede2ff;
-      box-shadow: 0 4px #9179a9;
+    #safe > div {
+      display: flex;
+      gap: 10px;
+    }
+    #safe a {
+      flex: 1;
+      text-decoration: none;
+    }
+    #safe :is(a, button) {
+      padding-inline: 20px;
     }
     #back {
-      margin-top: 12px;
+      background: #ede2ff;
+      box-shadow:
+        inset 0 2px #fff8,
+        0 5px #9179a9,
+        0 9px 20px #15092366;
+    }
+    .hint {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 15px;
+      font-size: 15px;
+      line-height: 20px;
+      text-shadow:
+        0 1px 3px #120a22,
+        0 0 10px #120a22;
     }
     @media (max-width: 380px) {
       button {
@@ -215,65 +259,104 @@
         padding: 13px 18px;
       }
     }
-    /* Low enough for the reply to fit under his feet, as he doesn't move to make room for it,
-       but not so low that it seems to come from the floor. */
-    &[data-state="happy"] main {
-      bottom: calc(max(2%, env(safe-area-inset-bottom)) + 54px);
-    }
-    &[data-state="idle"] main {
+    /* His feet are just above these, wherever they are: see "floor" in src/monster/main.ts. */
+    &:is([data-state="idle"], [data-state="happy"]) main {
       width: 94%;
-      bottom: 5%;
+      bottom: max(12px, env(safe-area-inset-bottom));
+    }
+    /* A scrap of lined paper. main.ts draws the sheet he picks up in the same shape and place. */
+    #note {
+      width: min(100%, 340px);
+      margin: 0 auto;
+    }
+    #scrap {
+      display: block;
+      position: relative;
+      isolation: isolate;
+      box-sizing: border-box;
+      height: 132px;
+      padding: 15px 22px 0 26px;
+      rotate: -2deg;
+      cursor: text;
+      text-align: left;
+      color: #422f52;
+      font-size: 21px;
+      line-height: 30px;
+      filter: drop-shadow(0 6px 10px #190c2366);
+    }
+    #scrap:before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background:
+        linear-gradient(90deg, #0000 0 14px, #e8a0a0aa 14px 15px, #0000 15px),
+        linear-gradient(#fffaed 29px, #cfdbe8 29px) 0 12px / 100% 30px;
+      clip-path: polygon(
+        0% 3%,
+        6% 0%,
+        14% 4%,
+        24% 1%,
+        35% 4%,
+        47% 0%,
+        58% 3%,
+        70% 0%,
+        82% 4%,
+        92% 1%,
+        100% 3%,
+        99% 30%,
+        100% 62%,
+        99% 97%,
+        90% 94%,
+        80% 99%,
+        69% 95%,
+        57% 100%,
+        45% 96%,
+        33% 99%,
+        22% 95%,
+        11% 99%,
+        1% 96%,
+        0% 55%
+      );
+    }
+    #scrap:focus-within {
+      filter: drop-shadow(0 0 1.5px #cbb1e8) drop-shadow(0 0 1.5px #cbb1e8) drop-shadow(0 6px 10px #190c2366);
+    }
+    #lead {
+      display: block;
     }
     textarea {
       display: block;
       resize: none;
       box-sizing: border-box;
-      width: calc(100% - 198px);
-      field-sizing: content;
-      min-height: 28px;
-      max-height: 56px;
+      width: 100%;
+      height: 60px;
       background: transparent;
       border: 0;
-      padding: 0 16px;
+      padding: 0;
       font: inherit;
       color: inherit;
       outline: none;
+      scrollbar-width: none;
     }
     textarea::placeholder {
       color: #757575;
+      opacity: 1;
     }
-    #note:focus-within {
-      outline: 3px solid #cbb1e8;
+    #tools {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-top: -14px;
     }
     #feed {
-      position: absolute;
-      right: 12px;
-      bottom: 13px;
       width: 121px;
       font-size: 18px;
       padding: 0;
       height: 46px;
     }
-    @media (max-width: 560px) {
-      textarea {
-        width: 100%;
-        padding: 0 14px;
-      }
-      #note {
-        padding: 10px 0 58px;
-        background-position: 0 10px;
-      }
-      #feed {
-        bottom: 10px;
-      }
-      #note #mic {
-        bottom: 10px;
-      }
-    }
     #mic {
-      position: absolute;
-      right: 145px;
-      bottom: 13px;
       width: 46px;
       height: 46px;
       padding: 0;
@@ -282,28 +365,159 @@
       background: #e6d7fa;
       box-shadow: 0 3px #b6a1d2;
     }
-    #mic[aria-pressed="true"] {
-      background: #ffb7b8;
-    }
-    #mic[aria-pressed="true"] svg {
+    #live,
+    #wave {
       display: none;
     }
-    #mic[aria-pressed="true"]:before {
-      content: "";
-      width: 15px;
-      height: 15px;
-      background: #55253c;
-      border-radius: 3px;
+    /* Words said aloud are whole sentences, so they get the paper to themselves. */
+    #note:is([data-voice], [data-spoken]) #lead {
+      display: none;
+    }
+    #note[data-spoken] textarea {
+      height: 90px;
+    }
+    #note[data-voice] {
+      textarea {
+        display: none;
+      }
+      #scrap {
+        cursor: default;
+      }
+      /* The latest words stay in view. */
+      #live {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        height: 60px;
+        overflow: hidden;
+      }
+      #live span {
+        margin-bottom: auto;
+        overflow-wrap: anywhere;
+      }
+      #live span:after {
+        content: "";
+        display: inline-block;
+        width: 2px;
+        height: 22px;
+        margin-left: 2px;
+        vertical-align: -4px;
+        background: #e58f7b;
+      }
+      #feed {
+        visibility: hidden;
+      }
+      #mic {
+        position: absolute;
+        right: 22px;
+        bottom: 34px;
+        background: #ff9d9d;
+        box-shadow: 0 3px #c96f76;
+      }
+      #mic svg {
+        display: none;
+      }
+      #mic:before {
+        content: "";
+        width: 16px;
+        height: 16px;
+        background: #5a2c40;
+        border-radius: 3px;
+      }
+    }
+    #note[data-voice="on"] #wave {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 42px;
+      margin: 3px 60px 0 0;
+      /* Clear of the lines on the paper. */
+      background: #fffaed;
+    }
+    #wave i {
+      width: 4px;
+      height: 4px;
+      border-radius: 4px;
+      background: #805499;
     }
     #status:not(:empty) {
       position: absolute;
-      right: 8px;
-      bottom: calc(100% + 10px);
-      padding: 4px 8px;
+      left: 50%;
+      bottom: calc(100% + 8px);
+      translate: -50%;
+      padding: 4px 10px;
       background: #422f52;
       color: white;
       border-radius: 12px;
-      font-size: 13px;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    #note[data-voice="wait"] #status {
+      left: 26px;
+      top: 84px;
+      bottom: auto;
+      translate: none;
+      rotate: -2deg;
+      padding: 0;
+      background: none;
+      color: #6a4a80;
+      font-size: 16px;
+      line-height: 30px;
+    }
+    /* The moving bars say it. This is for screen readers. */
+    #note[data-voice="on"] #status {
+      clip-path: inset(50%);
+    }
+    /* His reply, taped up until it is tapped. It is all sized from this one font size, which gives way
+       on narrow and short screens so he isn't covered up. */
+    #done {
+      font-size: clamp(21px, min(6.6vw, 4.2dvh), 31.5px);
+    }
+    #done .hint {
+      margin-top: 0.7em;
+      font-size: 0.7em;
+      line-height: 1.35;
+    }
+    #letter {
+      display: block;
+      position: relative;
+      box-sizing: border-box;
+      /* Tilted, its corners still stay on a phone screen. */
+      width: min(100% - 0.5em, 14.8em);
+      margin: 0 auto;
+      padding: 1.05em 0.95em 0.67em;
+      rotate: -2.5deg;
+      border-radius: 3px;
+      background: linear-gradient(100deg, #fffaed, #f3e8d2);
+      box-shadow: 0 8px 18px #0d071a88;
+      color: #422f52;
+      font: 600 1em/1.3 var(--font-fredoka);
+    }
+    #letter:before {
+      content: "";
+      position: absolute;
+      top: -0.38em;
+      left: calc(50% - 1.52em);
+      width: 3.04em;
+      height: 0.86em;
+      rotate: 3deg;
+      background: #ffda84dd;
+    }
+    #reply {
+      display: block;
+      text-wrap: balance;
+    }
+    #letter small {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.36em;
+      margin-top: 0.57em;
+      color: #805499;
+      font: 700 0.67em/1.3 var(--font-nunito);
+    }
+    #letter svg {
+      width: 1.15em;
     }
     /* A jar of worries and plain words, with no box around them, so it doesn't look like a button. */
     #badge {
@@ -434,37 +648,44 @@
         }
       }
 
-      #done p {
+      #letter {
         animation: pop 0.35s ease-out;
         transform-origin: 50% 0;
       }
 
-      button:not(#pet) {
+      :is(button, #safe a):not(#pet) {
         transition: scale 0.18s;
       }
-      button:not(#pet):hover {
+      :is(button, #safe a):not(#pet):hover {
         scale: 1.04;
       }
-      #mic[aria-pressed="true"] {
-        animation: pulse 1.5s ease-out infinite;
+      #flags > button,
+      #help {
+        transition: rotate 0.3s cubic-bezier(0.3, 1.9, 0.5, 1);
+      }
+      #flags > button:hover,
+      #help:hover {
+        scale: 1;
+        rotate: calc(var(--hang) + 7deg);
+      }
+      #wave i {
+        transition: height 0.09s linear;
+      }
+      #live span:after {
+        animation: blink 1.1s steps(2, jump-none) infinite;
+      }
+      #note[data-voice="on"] #mic {
+        animation: mic-pulse 1.5s ease-out infinite;
       }
     }
     #helpWrap {
       position: relative;
-      margin-left: auto;
-      margin-right: 8px;
-      z-index: 4;
-    }
-    #help {
-      width: 45px;
-      height: 45px;
-      place-items: center;
-      font: 600 23px/1 var(--font-fredoka);
+      z-index: 1;
     }
     #about {
       position: absolute;
       top: calc(100% + 11px);
-      right: -106px;
+      right: -112px;
       box-sizing: border-box;
       width: min(295px, 92vw);
       padding: 16px 18px;
@@ -478,7 +699,7 @@
     #about:before {
       content: "";
       position: absolute;
-      right: 120px;
+      right: 128px;
       top: -8px;
       border: 9px solid transparent;
       border-top: none;
@@ -490,13 +711,10 @@
       inset: -12px 0 auto;
       height: 12px;
     }
-    #share {
-      margin-left: 8px;
-    }
     /* A popover, so the browser draws it above everything and places it against the page. */
     #shareMenu {
       position: absolute;
-      inset: calc(var(--header-top) + 58px) 4vw auto auto;
+      inset: 80px 12px auto auto;
       width: 190px;
       margin: 0;
       padding: 8px;
@@ -633,7 +851,14 @@
   }
 }
 
-@keyframes pulse {
+@keyframes blink {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Not just "pulse", which is one of Tailwind's own. */
+@keyframes mic-pulse {
   from {
     box-shadow: 0 0 0 0 #ff8888aa;
   }
