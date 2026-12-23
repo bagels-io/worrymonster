@@ -31,7 +31,7 @@ KEEP=2
 
 mkdir -p "$RELEASES"
 REL="$RELEASES/$(date -u +%Y%m%d-%H%M%S)-$(git rev-parse --short=7 HEAD)"
-PREV=$(readlink -f "$CURRENT" 2>/dev/null || true)
+PREV=$(readlink -e "$CURRENT" || true)   # empty on the first deploy with release folders
 
 # A release that fails (install, tests, build) is removed; the live one is never touched.
 # (rm -rf removes the links to the shared folder, not what it points to.)
