@@ -29,7 +29,7 @@ export function setupVoice(note: HTMLElement, ctx: AudioContext, mute: (listenin
   function drawWave() {
     bars.forEach((bar, i) => {
       const level = levels[levels.length - bars.length + i] ?? 0;
-      bar.style.height = `${(4 + 36 * level).toFixed(1)}px`;
+      bar.style.height = `calc(${(4 + 36 * level).toFixed(1)} * var(--px))`;
     });
   }
   let session: Session | null = null;

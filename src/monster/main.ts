@@ -408,7 +408,9 @@ const sheet = makePaper(texture(1, 1, () => {}));
 // The scrap of paper as it looks on the page, torn edge and all. Long worries are written smaller, to fit.
 function drawScrap(scrap: HTMLElement, lead: string, text: string) {
   const { offsetWidth: w, offsetHeight: h } = scrap,
-    k = 840 / w;
+    k = 840 / w,
+    // How much larger than its smallest size the page has it: --px in globals.css.
+    px = parseFloat(getComputedStyle(scrap).fontSize) / 21;
   return texture(840, Math.round(h * k), (c) => {
     c.scale(k, k);
     c.beginPath();
@@ -418,16 +420,16 @@ function drawScrap(scrap: HTMLElement, lead: string, text: string) {
     c.fillStyle = "#fffaed";
     c.fillRect(0, 0, w, h);
     c.fillStyle = "#cfdbe8";
-    for (let y = 11; y < h; y += 30) c.fillRect(0, y, w, 1);
+    for (let y = 12 * px - 1; y < h; y += 30 * px) c.fillRect(0, y, w, 1);
     c.fillStyle = "#e8a0a0aa";
-    c.fillRect(14, 0, 1, h);
+    c.fillRect(14 * px, 0, 1, h);
     c.fillStyle = "#422f52";
     const write = (size: number) => {
-      c.font = `bold ${size}px ${font("nunito")}`;
+      c.font = `bold ${size * px}px ${font("nunito")}`;
       const lines = lead ? [lead, ""] : [""];
       for (const word of text.split(/\s+/)) {
         const longer = `${lines.at(-1)} ${word}`.trim();
-        if (lines.at(-1) && c.measureText(longer).width > w - 48) lines.push(word);
+        if (lines.at(-1) && c.measureText(longer).width > w - 48 * px) lines.push(word);
         else lines[lines.length - 1] = longer;
       }
       return lines;
@@ -435,7 +437,7 @@ function drawScrap(scrap: HTMLElement, lead: string, text: string) {
     const large = write(21),
       fits = large.length <= 3,
       lines = fits ? large : write(14);
-    lines.forEach((line, i) => c.fillText(line, 26, fits ? 37 + i * 30 : 30 + i * 18, w - 48));
+    lines.forEach((line, i) => c.fillText(line, 26 * px, (fits ? 37 + i * 30 : 30 + i * 18) * px, w - 48 * px));
   });
 }
 // The shape of the crumpled note: flat facets, cut across by a few deep creases.
