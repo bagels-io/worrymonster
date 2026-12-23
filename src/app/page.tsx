@@ -1,8 +1,7 @@
-import Image from "next/image";
 import { preload } from "react-dom";
 import { Help } from "@/components/help";
+import { Logo } from "@/components/logo";
 import { StartMonster } from "@/components/start-monster";
-import { site } from "@/lib/site";
 
 // What the scene draws, fetched before its code arrives.
 const art = ["/img/room", "/img/floor", "/rig/atlas", "/rig/shape", "/rig/aux"];
@@ -13,6 +12,7 @@ export default function Home() {
   // The scene's texture loader asks for its pictures with CORS on, so those have to match to be reused.
   for (const name of art)
     preload(name + ".webp", { as: "image", crossOrigin: name.startsWith("/rig") ? "anonymous" : undefined });
+  preload("/img/logo-parts.webp", { as: "image" });
   preload("/rig/fur.bin", { as: "fetch", crossOrigin: "anonymous" });
   return (
     <div id="app" data-state="sleep" data-loading="">
@@ -47,14 +47,7 @@ export default function Home() {
         </button>
       </header>
       <h1>
-        <Image
-          src="/img/logo.webp"
-          alt={site.name}
-          width={1493}
-          height={640}
-          sizes="(max-width: 700px) 99vw, 690px"
-          preload
-        />
+        <Logo />
       </h1>
       <button id="pet" aria-label="Tap to wake him" />
       <main aria-live="polite">

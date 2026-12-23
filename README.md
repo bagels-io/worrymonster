@@ -18,7 +18,7 @@ Use HTTPS for microphone access outside localhost.
 | Path                                | What                                                                                                 |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).     |
-| `src/components/`                   | The help bubble, and `start-monster.tsx`, which starts the scene in the browser.                     |
+| `src/components/`                   | The help bubble, the logo, and `start-monster.tsx`, which starts the scene in the browser.           |
 | `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check. |
 | `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                |
 | `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                 |
@@ -50,6 +50,8 @@ There is a lullaby while he sleeps and a livelier theme once he is awake (`src/m
 `art/` holds the full-quality originals. The page loads smaller WebP copies from `public/img/`, so after changing an original, export it again at about quality 90.
 
 The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding, works out the lighting and lays a plain patch of fur. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`, and `art/wall.py` evens out a patch of the wall and writes `public/img/room.webp`. They need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
+
+`art/logo.py` cuts the logo into its letters, hat, horns, moon and stars, and fills in what they were hiding. It writes `public/img/logo-felt.webp`, `public/img/logo-parts.webp` and `src/components/logo-parts.json`; `src/components/logo.tsx` lays the pieces out and `globals.css` moves them. With reduced motion they stay still.
 
 The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music from `art/music.py`, both made with ElevenLabs. `art/loop.py` cuts a tune so that it goes round without a seam.
 

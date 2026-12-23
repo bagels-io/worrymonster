@@ -972,13 +972,15 @@ async function startApp() {
     button.onclick = () => location.reload();
     loading.append(button);
   }, 15000);
-  const logo = $<HTMLImageElement>("h1 img");
+  // The logo comes as its backing and the pieces that go on it, and is no use without both.
+  const pieces = new Image();
+  pieces.src = "/img/logo-parts.webp";
   await Promise.allSettled([
     monsterReady,
     loadRoom(),
     cloudReady,
     audioReady,
-    logo.decode().catch(() => {
+    Promise.all([$<HTMLImageElement>("h1 img").decode(), pieces.decode()]).catch(() => {
       $("h1").textContent = "Worry Monster";
     }),
     document.fonts.load("600 20px " + font("fredoka")),
