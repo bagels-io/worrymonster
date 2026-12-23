@@ -43,6 +43,26 @@ export function breath(age: number) {
   };
 }
 
+// How far a worry is on its way to his mouth, from the time since feeding: up fast, a moment hanging in
+// the air, then down in a hurry.
+export const throwTime = { start: 0.72, end: 1.4 };
+export function toss(u: number) {
+  const x = clamp((u - throwTime.start) / (throwTime.end - throwTime.start)) - 0.5;
+  return 0.5 + 0.12 * x + 3.52 * x ** 3;
+}
+
+// The scrap that is left of a worry flies from his mouth over the rim of the jar and drops in. p: 0 to 1,
+// the points are in screen pixels.
+export type Spot = { x: number; y: number };
+export const scrapTime = 0.85;
+export function toJar(p: number, from: Spot, to: Spot): Spot {
+  const k = clamp(p),
+    f = (k + smooth(k)) / 2,
+    over = { x: to.x + 0.25 * (from.x - to.x), y: Math.min(from.y, to.y) - 110 };
+  const along = (axis: "x" | "y") => (1 - f) ** 2 * from[axis] + 2 * f * (1 - f) * over[axis] + f * f * to[axis];
+  return { x: along("x"), y: along("y") };
+}
+
 // Horizontal and vertical offsets in body lengths. The eyes and paws follow
 // the same trajectory as the note, including the final turn into the mouth.
 export function flight(style: Meal, f: number, side: number): [number, number] {

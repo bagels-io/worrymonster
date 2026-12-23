@@ -22,6 +22,13 @@ const worries = [
   [29, 34, 0.7, 10, "#f0e2ca"],
 ] as const;
 
+const Crumpled = ({ fill }: { fill: string }) => (
+  <>
+    <path fill={fill} d="M-9-3-5-9 2-10 8-6 10 1 6 8-1 10-8 6Z" />
+    <path fill="none" stroke="#b9a78f" strokeWidth="1.1" d="M-9-3-2-2 2-10M-2-2 1 4 10 1M1 4-1 10M-2-2-8 6" />
+  </>
+);
+
 // Everything on the page, asleep and loading. src/monster/main.ts takes over from here: it draws the
 // room behind this markup and switches the sections by changing data-state on #app.
 export default function Home() {
@@ -55,13 +62,7 @@ export default function Home() {
             {worries.map(([x, y, size, turn, fill], i) => (
               <g key={`${x} ${y}`} data-jar="worry" style={{ "--i": i } as CSSProperties}>
                 <g transform={`translate(${x} ${y}) rotate(${turn}) scale(${size})`}>
-                  <path fill={fill} d="M-9-3-5-9 2-10 8-6 10 1 6 8-1 10-8 6Z" />
-                  <path
-                    fill="none"
-                    stroke="#b9a78f"
-                    strokeWidth="1.1"
-                    d="M-9-3-2-2 2-10M-2-2 1 4 10 1M1 4-1 10M-2-2-8 6"
-                  />
+                  <Crumpled fill={fill} />
                 </g>
               </g>
             ))}
@@ -95,6 +96,10 @@ export default function Home() {
       <div aria-live="polite">
         <p id="hello" hidden />
       </div>
+      {/* What is left of a worry, on its way from his mouth to the jar. main.ts moves it. */}
+      <svg id="leftover" viewBox="-12 -12 24 24" aria-hidden="true">
+        <Crumpled fill="#fff4dc" />
+      </svg>
       <main aria-live="polite">
         <button id="wake">Tap to wake him</button>
         <section id="note" hidden>

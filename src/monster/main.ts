@@ -12,7 +12,7 @@ import type { Prop } from "./idle";
 import { lightRoom, setMood } from "./light";
 import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
 import { makeMonster, type State } from "./monster";
-import { approach, babble, clamp, mix, mouthTrack, smooth, type Track } from "./motion";
+import { approach, babble, clamp, mix, mouthTrack, smooth, wordTimes, type Track } from "./motion";
 import { levels, makeMusic } from "./music";
 import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
@@ -27,8 +27,12 @@ import {
   chewPhase,
   flight,
   meals,
+  scrapTime,
   shuffleBag,
+  throwTime,
   tickles,
+  toJar,
+  toss,
   visitor,
   type Burst,
   type Guest,
@@ -90,12 +94,34 @@ try {
 } catch {}
 // Growing waits for the next visit, so his size never changes while they watch.
 const grown = n;
+const badge = $("#badge"),
+  jar = $("#badge svg"),
+  leftover = $<SVGSVGElement>("#leftover");
+// The digits that change roll over. The old ones are only drawn (see .roll), so the text is the new count.
+function showCount(text: string) {
+  const count = $("#count"),
+    was = count.textContent;
+  if (text === was) return;
+  if (!was || reduced.matches) {
+    count.textContent = text;
+    return;
+  }
+  let same = 0;
+  while (text.length === was.length && text[same] === was[same]) same++;
+  const roll = document.createElement("span"),
+    digits = document.createElement("span");
+  roll.className = "roll";
+  digits.dataset.was = was.slice(same);
+  digits.textContent = text.slice(same);
+  roll.append(digits);
+  count.replaceChildren(text.slice(0, same), roll);
+}
 // Everyone's total, so it only ever goes up. The worry itself is never sent.
 function updateCount(value: number) {
   if (!Number.isSafeInteger(value)) return;
   total = Math.max(total ?? 0, value);
-  $("#count").textContent = total.toLocaleString("en-GB");
-  delete $("#badge").dataset.waiting;
+  showCount(total.toLocaleString("en-GB"));
+  delete badge.dataset.waiting;
 }
 async function syncCount(method = "GET") {
   try {
@@ -202,9 +228,56 @@ function greet() {
     localStorage.setItem("hello", String(hello));
   } catch {}
 }
+// His reply is written on a note that floats out of his mouth and unfolds. Then he reads it out, and each
+// word appears as he says it.
+const letter = $("#letter"),
+  written = $("#reply"),
+  unfoldTime = 0.95;
+let telling: number | null = null;
+function writeReply(i: number) {
+  delete written.dataset.said;
+  written.replaceChildren(
+    ...replies[i].split(" ").flatMap((word, at) => {
+      const span = document.createElement("span");
+      span.textContent = word;
+      return at ? [" ", span] : [span];
+    }),
+  );
+}
+function tell(i: number) {
+  telling = null;
+  speak(voice(i));
+  const words = [...written.children] as HTMLElement[],
+    late = ctx.outputLatency || 0;
+  wordTimes(replies[i].split(" "), track!).forEach((at, w) =>
+    words[w].style.setProperty("--at", (at + late).toFixed(2) + "s"),
+  );
+  written.dataset.said = "";
+}
+function sendLetter(from: Point) {
+  const { x, y, width, height } = letter.getBoundingClientRect(),
+    dx = from.x - x - width / 2,
+    dy = from.y - y - height / 2;
+  const at = (k: number, up: number, rest: string) => `translate(${dx * k}px, ${dy * k - up}px) ${rest}`;
+  const timing = { duration: unfoldTime * 1000, fill: "backwards" } as const;
+  letter.animate(
+    [
+      { transform: at(1, 0, "rotate(-50deg) scale(.04)"), easing: "ease-out" },
+      { transform: at(0.8, 26, "rotate(16deg) scale(.3, .16)"), offset: 0.3, easing: "ease-in-out" },
+      { transform: at(0.3, 8, "rotate(-9deg) scale(.42, .2)"), offset: 0.56, easing: "ease-in-out" },
+      { transform: at(0, 0, "rotate(2deg) scale(1.03, .34)"), offset: 0.78, easing: "ease-out" },
+      { transform: at(0, 0, "scale(.99, 1.05)"), offset: 0.92, easing: "ease-in-out" },
+      { transform: "none" },
+    ],
+    timing,
+  );
+  for (const el of [letter.querySelector("small")!, $("#done .hint")])
+    el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.8 }, { opacity: 1 }], timing);
+}
 // Whatever he was saying, he stops.
 function hush() {
   greeting = false;
+  telling = null;
   bubble.hidden = true;
   reply?.stop();
   reply = track = null;
@@ -301,6 +374,11 @@ onpointermove = (e) => {
 let shownAt = 0;
 function show(next: State) {
   hush();
+  // The note slides in, except after a serious worry, when things stay still.
+  note.toggleAttribute("data-still", state === "safe");
+  // On its way out it can't be fed to him again.
+  note.inert = next !== "idle";
+  if (next !== "happy") delete badge.dataset.jar;
   state = next;
   shownAt = performance.now() / 1000;
   if (next === "safe") {
@@ -543,39 +621,54 @@ $("#feed").onclick = () => {
   crumbs.forEach(scatter);
   confetti.forEach(scatter);
   start = performance.now() / 1000;
+  landed = false;
   show("eat");
   events = [
     [0.3, "crumple"],
-    [0.78, "whoosh"],
-    [1.25, "gulp"],
+    [throwTime.start, "whoosh"],
+    [1.3, "gulp"],
     [1.4, "chew"],
     [3.7, "burp"],
     [burst === "fire" ? 5.5 : 4.35, "sparkle"],
   ];
 };
 const spicyReply = replies.findIndex((line) => line.includes("Spicy"));
-function finish() {
+// What is left of the worry goes in the jar, and counts once it lands.
+let landed = true,
+  mouthAt: Point = { x: 0, y: 0 };
+function carry(p: number) {
+  const flying = p > 0 && p < 1 && !landed;
+  leftover.style.visibility = flying ? "visible" : "hidden";
+  if (!flying) return;
+  if (!badge.dataset.jar) {
+    badge.dataset.jar = "open";
+    foley.play("whoosh", 0.25, 1.5);
+  }
+  const { x, y, width, height } = jar.getBoundingClientRect(),
+    at = toJar(p, mouthAt, { x: x + width / 2, y: y + height * 0.42 }),
+    grow = smooth(p, 0, 0.3) * (1.5 - 0.75 * smooth(p, 0.4, 1));
+  leftover.style.transform = `translate(${at.x}px, ${at.y}px) rotate(${-560 * p}deg) scale(${grow})`;
+}
+function land() {
+  landed = true;
+  badge.dataset.jar = "landed";
+  if (!reduced.matches) foley.play("ting", 0.3);
   n++;
   try {
     localStorage.setItem("eaten", String(n));
   } catch {}
   if (total !== null) updateCount(total + 1);
   syncCount("POST");
-  if (!reduced.matches)
-    $("#count").animate(
-      [
-        { transform: "scale(.7)" },
-        { transform: "translateY(-5px) scale(1.24)" },
-        { transform: "scale(.94)" },
-        { transform: "none" },
-      ],
-      { duration: 530, easing: "ease-out" },
-    );
+}
+function finish() {
+  if (!landed) land();
+  carry(1);
   const last = word ? showReply[word] : burst === "fire" ? spicyReply : pickReply();
-  $("#reply").textContent = replies[last];
-
+  writeReply(last);
   show("happy");
-  speak(voice(last));
+  if (reduced.matches) return tell(last);
+  telling = last;
+  sendLetter(mouthAt);
 }
 // His reply stays up until it is tapped, however long that takes to read.
 $("#letter").onclick = (event) => {
@@ -847,13 +940,18 @@ function drawFrame(ms: number) {
     shows.start(treat, t);
     treat = null;
   }
+  // The scrap lands just before he replies.
+  const landing = 3.7 + burpTime(burst) - 0.3;
+  if (state === "eat" && !still) carry((u - landing) / scrapTime + 1);
+  if (!landed && u >= landing) land();
   if (u >= 3.7 + burpTime(burst)) finish();
+  if (telling !== null && t - shownAt > unfoldTime) tell(telling);
   if (still || listening || state === "safe" || t - typed < 0.25) bonus = null;
   if (greeting && t - shownAt > (still ? 0.3 : 1.6)) greet();
   if (!bubble.hidden && t > spokenFrom + (track?.duration ?? 0) + 2.5) bubble.hidden = true;
   const guest = bonus === "visitor" ? visitor(t - bonusTime) : null;
   const phase = chewPhase(meal, u);
-  const thrown = still ? 0 : clamp((u - 0.8) / 0.6);
+  const thrown = still ? 0 : toss(u);
   const [trackX, trackY] = flight(meal, thrown, side);
 
   const sleeping = state === "sleep";
@@ -886,6 +984,7 @@ function drawFrame(ms: number) {
     jig,
     guest,
     phase,
+    thrown,
     trackX,
     trackY,
     tickle,
@@ -949,7 +1048,7 @@ function drawFrame(ms: number) {
   cam.position.x = shake * Math.sin(t * 71);
   cam.position.y = shake * Math.cos(t * 83);
   if (paper) {
-    if (u >= 1.4) tossPaper(paper);
+    if (u >= throwTime.end) tossPaper(paper);
     else foldPaper(paper, { u, f: thrown, still, trackX, trackY, mouth });
   }
   // Where things come out of him, now that he has moved.
@@ -970,6 +1069,7 @@ function drawFrame(ms: number) {
     ears: [spot(stance.ears[0]), spot(stance.ears[1])],
     free: !listening && ((state === "idle" && t - typed > 1.6) || (state === "happy" && t - shownAt > 1.05)),
   };
+  mouthAt = { x: stage.mouth.x + W / 2, y: H / 2 - stage.mouth.y };
   if (still) cue = { lift: 0, roll: 0 };
   else {
     cue = shows.frame(stage, props);

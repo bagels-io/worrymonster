@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { test } from "vitest";
 import { acts, gesture, gestures, type Gesture } from "@/monster/idle";
-import { babble, blinker, hold, mouthTrack, speech, spring } from "@/monster/motion";
+import { babble, blinker, hold, mouthTrack, speech, spring, wordTimes } from "@/monster/motion";
 import map from "@/monster/rig.json";
 
 test("springs land on target and never blow up at any frame rate", () => {
@@ -86,4 +86,18 @@ test("the artwork map matches the files it describes", () => {
     assert(at[0] + at[2] <= map.size[0] && at[1] + at[3] <= map.size[1], name);
   }
   assert.equal(hold(1, 0, 2), 1);
+});
+
+test("words come in order as he says them, and wait for his pauses", () => {
+  // Two seconds: he talks, is quiet from 0.8 to 1.4, and talks again.
+  const jaw = Float32Array.from({ length: 120 }, (_, i) => (i < 48 || i >= 84 ? 0.5 : 0));
+  const times = wordTimes(["One", "two.", "Three!"], { jaw, hiss: jaw, duration: 2 });
+  assert.equal(times[0], 0);
+  assert(times[1] > 0.2 && times[1] < 0.8, String(times));
+  assert(times[2] >= 0.7 && times[2] < 1.6, String(times));
+  for (const words of [["…"], ["Hi", "-", "you"]])
+    for (const track of [babble(2.4), { jaw: new Float32Array(60), hiss: jaw, duration: 1 }]) {
+      const all = wordTimes(words, track);
+      assert(all.every((at, i) => at >= (all[i - 1] ?? 0) && at <= track.duration));
+    }
 });

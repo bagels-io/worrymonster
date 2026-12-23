@@ -81,6 +81,9 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   await page.click("#feed");
   await expect(page.locator("#done")).toBeVisible();
   await expect.poll(() => eaten(page)).toBe(before + 1);
+  // Every word of his reply turns up, and the count reads as one number after its digits roll.
+  await expect(page.locator("#reply")).toHaveAttribute("data-said");
+  await expect(page.locator("#reply > span").last()).toHaveCSS("opacity", "1");
   // His reply waits to be read, then he goes home, still awake.
   await page.waitForTimeout(6000);
   await page.click("#letter");
@@ -106,13 +109,20 @@ test("a magic word sets off a show, and things in his room can be tapped", async
   await noSidewaysScroll(page);
 });
 
-test("still starts with reduced motion and missing files", async ({ page }) => {
+test("still works with reduced motion and missing files", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.route("**/floor.webp?*", (route) => route.abort());
   await page.route("**/gulp.mp3?*", (route) => route.abort());
   await page.goto("/");
   await expect(page.locator("#wake")).toBeVisible();
   await expect(page.locator("#loading")).toBeHidden();
+  // Nothing flies or fades: the reply is there to read at once.
+  await page.click("#wake");
+  await page.fill("textarea", "tomorrow");
+  await page.click("#feed");
+  await expect(page.locator("#reply")).toHaveAttribute("data-said");
+  await expect(page.locator("#reply > span").last()).toHaveCSS("opacity", "1");
+  await expect(page.locator("#leftover")).toBeHidden();
 });
 
 test("the site can be shared, and the link has a picture", async ({ page, request }) => {
