@@ -20,7 +20,7 @@ export default defineConfig({
   // The 3D scene is drawn in software here, slowly when the machine is busy: allow for that, draw at
   // 1x, and keep pictures out of the traces.
   timeout: 240_000,
-  expect: { timeout: 30_000 },
+  expect: { timeout: 60_000 },
   use: {
     baseURL: process.env.BASE_URL ?? `http://localhost:${port}`,
     trace: { mode: "retain-on-failure", screenshots: false },

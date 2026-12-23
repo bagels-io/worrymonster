@@ -24,7 +24,7 @@ test("the splash stays until his art and voice are ready", async ({ page }) => {
     const gate = Promise.withResolvers<void>();
     const seen = Promise.withResolvers<void>();
     held.push({ release: gate.resolve, seen: seen.promise });
-    await page.route("**/" + asset, async (route) => {
+    await page.route(`**/${asset}?*`, async (route) => {
       seen.resolve();
       await gate.promise;
       await route.continue();
@@ -96,8 +96,8 @@ test("a magic word sets off a show, and things in his room can be tapped", async
 
 test("still starts with reduced motion and missing files", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.route("**/floor.webp", (route) => route.abort());
-  await page.route("**/gulp.mp3", (route) => route.abort());
+  await page.route("**/floor.webp?*", (route) => route.abort());
+  await page.route("**/gulp.mp3?*", (route) => route.abort());
   await page.goto("/");
   await expect(page.locator("#wake")).toBeVisible();
   await expect(page.locator("#loading")).toBeHidden();
