@@ -95,12 +95,14 @@ Open `/sleep-options.html` to compare alternative sleep animations.
 
 ## The realistic mockup
 
-`/unreal` is a mockup of him with film-quality fur and light, standing in for an Unreal Engine 5.9 version, which can't be built on this machine. It plays short films over a still of the room and leaves the total of worries alone. The films are made in `art/unreal/` with Blender 5 (Cycles), in this order; each script's usage is at its top:
+`art/unreal/` keeps a mockup of him with film-quality fur and light, standing in for an Unreal Engine 5.9 version (Unreal can't run on this machine). It is kept for reference and isn't on the site. It plays short films over a still of the room and leaves the total of worries alone. The films are made with Blender 5 (Cycles), in this order; each script's usage is at its top:
 
 1. `shape.py` models his body and grows his fur.
 2. `scene.py` builds the room around him and draws it. `poses.py` says what he does in each film.
 3. `finish.py` cleans off the noise, then adds the glow and film colours.
-4. `films.py` makes the films and the still, in `public/img/unreal/`.
+4. `films.py` makes the films and the still, in `page/img/`.
+
+To see it again at `/unreal`, move `page/page.tsx` and `page/realistic-monster.tsx` to `src/app/unreal/`, `page/img/` to `public/img/unreal/`, and `page/unreal.spec.ts` to `tests/e2e/`.
 
 The floorboards, fabrics and some of the furniture are from [Poly Haven](https://polyhaven.com) (CC0).
 
