@@ -15,20 +15,20 @@ Use HTTPS for microphone access outside localhost.
 
 ## What is where
 
-| Path                                | What                                                                                                       |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).           |
+| Path                                | What                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).                     |
 | `src/components/`                   | The help and clue bubbles, the share menu, the logo, and `start-monster.tsx`, which starts the scene in the browser. |
-| `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check.       |
-| `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                      |
-| `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                       |
-| `migrations/`                       | Numbered SQL files, applied in order on first use; `PRAGMA user_version` records the last.                 |
-| `src/server/env.ts`                 | Environment variables, checked with Zod. The list is in `.env.example`.                                    |
-| `art/`                              | Full-quality originals of the art, and the scripts that turn them into his moving parts.                   |
-| `public/`                           | Art, his moving parts (`rig/`), sounds and the speech model.                                               |
-| `scripts/`                          | Starting a browser, for screenshots or your own scripts, so that runs take turns.                          |
-| `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                                     |
-| `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io runs deploy.sh on push; PM2 runs the app.                                     |
+| `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check.                 |
+| `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                                |
+| `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                                 |
+| `migrations/`                       | Numbered SQL files, applied in order on first use; `PRAGMA user_version` records the last.                           |
+| `src/server/env.ts`                 | Environment variables, checked with Zod. The list is in `.env.example`.                                              |
+| `art/`                              | Full-quality originals of the art, and the scripts that turn them into his moving parts.                             |
+| `public/`                           | Art, his moving parts (`rig/`), sounds and the speech model.                                                         |
+| `scripts/`                          | Starting a browser, for screenshots or your own scripts, so that runs take turns.                                    |
+| `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                                               |
+| `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io builds each push in ~/worrymonster-releases, then PM2 switches to it.                   |
 
 Before the database, the total was kept in `data/total.json`. The first request carries it over and leaves that file alone.
 
