@@ -56,6 +56,7 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   });
   await page.click("#wake");
   await expect(page.locator("#hello")).toHaveAttribute("data-said", /\w/);
+  const first = await page.locator("#hello").getAttribute("data-said");
   await expect(page.locator("#hello")).toBeHidden();
 
   await page.fill("textarea", "I want to hurt myself");
@@ -86,6 +87,9 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   await page.click("#letter");
   await expect(page.locator("#done")).toBeHidden();
   await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
+  // Ready for another worry, he says a different hello.
+  await expect(page.locator("#hello")).not.toHaveAttribute("data-said", first!);
+  await expect(page.locator("#hello")).toBeHidden();
   await expect(page.locator("#pet")).not.toHaveAttribute("data-moved");
 });
 

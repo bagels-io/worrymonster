@@ -117,21 +117,20 @@ const ctx = new AudioContext(),
 const limiter = new DynamicsCompressorNode(ctx, { threshold: -4, knee: 3, ratio: 20, attack: 0.002, release: 0.15 });
 gain.connect(limiter).connect(ctx.destination);
 const voice = (i: number, kind: "hello" | "reply" = "reply"): Reply => `${kind}-${String(i + 1).padStart(2, "0")}`;
-// What he says as he wakes: one a visit, and not the one from last time.
-const hello = pickHello();
-function pickHello() {
-  let before = -1;
-  try {
-    before = parseInt(localStorage.getItem("hello") ?? "");
-  } catch {}
-  const choices = [...hellos.keys()].filter((i) => i !== before);
-  return choices[Math.floor(Math.random() * choices.length)];
+// What he says as he wakes, and each time he is ready for another worry. A visit doesn't start with
+// the one the last visit ended on.
+const pickHello = shuffleBag([...hellos.keys()]);
+let hello = pickHello();
+try {
+  if (hello === parseInt(localStorage.getItem("hello") ?? "")) hello = pickHello();
+} catch {}
+async function loadSound(name: Sound) {
+  if (buffers[name]) return;
+  const response = await fetch(asset(`/audio/${name}.mp3`));
+  if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
 }
 const audioReady = Promise.allSettled(
-  [...sounds, voice(hello, "hello"), ...replies.map((_, i) => voice(i))].map(async (name) => {
-    const response = await fetch(asset(`/audio/${name}.mp3`));
-    if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
-  }),
+  [...sounds, voice(hello, "hello"), ...replies.map((_, i) => voice(i))].map(loadSound),
 );
 const foley = makeFoley(ctx, gain),
   music = makeMusic(ctx, gain),
@@ -190,21 +189,24 @@ function speak(name: Sound) {
   spokenFrom = performance.now() / 1000 + (ctx.outputLatency || 0);
 }
 const speaking = (t: number) => !!track && t < spokenFrom + track.duration;
-// His hello waits for the end of his yawn, and is up to read for a little longer than it takes to say.
-let greeting = false;
+// When his hello is due, if it is. It is up to read for a little longer than it takes to say.
+let greetAt: number | null = null;
 const bubble = $("#hello");
 function greet() {
-  greeting = false;
+  greetAt = null;
   bubble.textContent = hellos[hello];
   bubble.hidden = false;
   speak(voice(hello, "hello"));
   try {
     localStorage.setItem("hello", String(hello));
   } catch {}
+  // Have the next one ready for after his meal.
+  hello = pickHello();
+  loadSound(voice(hello, "hello")).catch(() => {});
 }
 // Whatever he was saying, he stops.
 function hush() {
-  greeting = false;
+  greetAt = null;
   bubble.hidden = true;
   reply?.stop();
   reply = track = null;
@@ -322,7 +324,8 @@ function show(next: State) {
 function wake() {
   ctx.resume();
   show("idle");
-  greeting = true;
+  // After his yawn.
+  greetAt = shownAt + (reduced.matches ? 0.3 : 1.6);
   music.play("awake");
   // The stretch and yawn he wakes up with, which are over in a second.
   if (!reduced.matches) foley.play("yawn", 0.3, 1.6, gain);
@@ -585,6 +588,7 @@ $("#letter").onclick = (event) => {
   hatTap = bagTap = jig = -10;
   bonus = null;
   show("idle");
+  greetAt = shownAt + 0.5;
   // Someone at a keyboard carries on from where the note was. On a phone this would open the keyboard.
   if (!event.detail) input.focus();
 };
@@ -851,7 +855,7 @@ function drawFrame(ms: number) {
   }
   if (u >= 3.7 + burpTime(burst)) finish();
   if (still || listening || state === "safe" || t - typed < 0.25) bonus = null;
-  if (greeting && t - shownAt > (still ? 0.3 : 1.6)) greet();
+  if (greetAt !== null && t > greetAt) greet();
   if (!bubble.hidden && t > spokenFrom + (track?.duration ?? 0) + 2.5) bubble.hidden = true;
   const guest = bonus === "visitor" ? visitor(t - bonusTime) : null;
   const phase = chewPhase(meal, u);

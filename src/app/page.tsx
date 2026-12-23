@@ -91,7 +91,7 @@ export default function Home() {
         <Logo />
       </h1>
       <button id="pet" aria-label="Tap to wake him" />
-      {/* What he says as he wakes, from src/monster/hellos.json. main.ts keeps it over his head. */}
+      {/* What he says as he wakes and after each meal, from src/monster/hellos.json. main.ts keeps it over his head. */}
       <div aria-live="polite">
         <p id="hello" hidden />
       </div>
