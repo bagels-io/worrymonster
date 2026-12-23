@@ -3,6 +3,7 @@ import { gesture, chooseIdle, footfall, lasts, sleepYawnClock, type Gesture, typ
 import { breath as blowing, fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
 import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 import { joint, limb, marks, reachFor, SHOULDER, softBend, type Pose } from "./arm";
+import { looseBag, looseHat, shaken } from "./loose";
 import { makeRig } from "./rig";
 import { LEG } from "./solid";
 import { approach, blinker, clamp, drift, hold, mix, smooth, speech, spring, type Track } from "./motion";
@@ -67,11 +68,8 @@ export function makeMonster(scene: T.Scene) {
     sway: spring(1.45, 0.55),
     squash: spring(3.6, 0.42),
     rise: spring(3.4, 0.62),
-    hatRoll: spring(3.1, 0.24),
-    hatHop: spring(3.6, 0.42),
     earL: spring(4.1, 0.27),
     earR: spring(4.4, 0.27),
-    bag: spring(1.35, 0.17),
     belly: spring(3.7, 0.27),
     jiggleX: spring(3.9, 0.22),
     jiggleY: spring(4.3, 0.22),
@@ -115,6 +113,10 @@ export function makeMonster(scene: T.Scene) {
     toesL: spring(5, 0.45),
     toesR: spring(5, 0.45),
   };
+  const hat = looseHat(),
+    satchel = looseBag(),
+    // Everything that moves him shakes them, whatever it was.
+    shake = { head: shaken(), strapX: shaken(), strapY: shaken() };
   const blink = blinker(),
     pickIdle = chooseIdle(),
     sleepYawn = sleepYawnClock();
@@ -350,7 +352,7 @@ export function makeMonster(scene: T.Scene) {
       attend(0, 0, hold(since, 0, 2.4, 0.01));
       once("wake", since > 0, () => {
         s.lift.kick(150);
-        s.hatHop.kick(60);
+        hat.toss(120);
       });
     }
     if (idle && typing && !still) {
@@ -412,7 +414,8 @@ export function makeMonster(scene: T.Scene) {
         s.jiggleX.kick(-side * 190);
         s.belly.kick(9);
         s.squash.kick(-1.3);
-        s.bag.kick(-side * 3.4);
+        satchel.knock(-side * 3.4, 130);
+        satchel.open(5);
       });
       if (tickle === "squeak") {
         squash += 0.022 * fast * giggle;
@@ -490,12 +493,13 @@ export function makeMonster(scene: T.Scene) {
       lids = Math.max(lids, fixed);
       joy = Math.max(joy, fixed);
       once("hat" + hatTap, time - hatTap < 0.2, () => {
-        s.hatHop.kick(260);
+        hat.toss(640, { x: -1.5, y: 3, z: -1.2 });
         s.squash.kick(-1.2);
         s.lift.kick(-80);
       });
       once("bag" + bagTap, time - bagTap < 0.2, () => {
-        s.bag.kick(3.4);
+        satchel.knock(4.6, 270, 7);
+        satchel.open(14);
         s.belly.kick(8);
         s.sway.kick(90);
         s.jiggleX.kick(150);
@@ -587,7 +591,7 @@ export function makeMonster(scene: T.Scene) {
           s.lift.kick(-190);
           s.pitch.kick(2.4);
           s.squash.kick(-1.2);
-          s.hatHop.kick(120);
+          hat.toss(150);
           s.belly.kick(5);
         });
         once("bite" + Math.floor(phase + 0.5), bite > 0.5, () => {
@@ -655,7 +659,7 @@ export function makeMonster(scene: T.Scene) {
         follow = 0;
         tremble = 0.7 * inhale + 0.45 * flame;
         once("fire", b > 0.36, () => {
-          s.hatHop.kick(360);
+          hat.toss(400, { x: -2.5, z: side * 1.5 });
           s.squash.kick(-1.4);
           s.belly.kick(-12);
           s.sway.kick(-side * 120);
@@ -688,16 +692,16 @@ export function makeMonster(scene: T.Scene) {
         puffL = puffR = 0.4 * (1 - smooth(b, 0, 0.12));
         tremble = 0.4 * blast;
         once("burp", true, () => {
-          s.hatHop.kick(430);
-          s.hatRoll.kick(-3.4);
+          hat.toss(520, { x: -1.6, z: -1.8 }, 1);
           s.squash.kick(-2);
           s.belly.kick(-14);
           s.pitch.kick(-2.6);
-          s.bag.kick(2.6);
+          satchel.knock(2.6, 200, 4);
+          satchel.open(9);
           s.jiggleY.kick(120);
         });
         once("burp2", burst === "spiral" && b > 0.36, () => {
-          s.hatHop.kick(260);
+          hat.toss(330, { z: 2 });
           s.pitch.kick(-1.8);
         });
       }
@@ -760,7 +764,9 @@ export function makeMonster(scene: T.Scene) {
       curlR += 0.25 * talk;
       // Cheering is all arms, hat and tummy: he stays put and keeps his size while he talks.
       once("cheer", since > 0 && !still, () => {
-        s.hatHop.kick(200);
+        hat.toss(300, { z: 1.4 });
+        satchel.knock(1.5, 160);
+        satchel.open(6);
         s.belly.kick(7);
       });
     }
@@ -787,17 +793,10 @@ export function makeMonster(scene: T.Scene) {
     s.belly.to(g.belly, dt);
     s.jiggleX.to(clamp(-V("sway") * 0.05, -16, 16), dt);
     s.jiggleY.to(clamp(-V("squash") * 7 - V("lift") * 0.018, -14, 14), dt);
-    s.hatRoll.to(clamp(-0.075 * V("roll") - 0.0009 * V("sway"), -0.5, 0.5) + 0.36 * tip * (1 - hatFix.knock), dt);
-    s.hatHop.to(hatHop + 9 * tip + 7 * hatFix.knock + clamp(-V("lift") * 0.03, 0, 9), dt);
-    if (s.hatHop.x < 0) {
-      s.hatHop.x = 0;
-      s.hatHop.v *= -0.3;
-    }
     const flop = clamp(-0.0045 * V("lift") + 0.1 * V("pitch"), -0.7, 0.7);
     const fan = clamp(0.13 * V("roll") + 0.09 * V("yaw"), -0.6, 0.6);
     s.earL.to(earL * 0.36 + flop - fan, dt);
     s.earR.to(earR * 0.36 + flop + fan, dt);
-    s.bag.to(clamp(-0.0032 * V("sway") - 0.05 * V("squash"), -0.4, 0.4) + 0.16 * adjust, dt);
     s.wind.to(still ? 0 : wind, dt);
     s.dragX.to(clamp(-0.0021 * V("sway") - 0.1 * V("yaw") + 0.05 * V("roll"), -0.5, 0.5), dt);
     s.dragY.to(clamp(0.0016 * V("lift") + 0.07 * V("pitch") + 0.12 * V("squash"), -0.5, 0.5), dt);
@@ -869,15 +868,44 @@ export function makeMonster(scene: T.Scene) {
     face.lids.value.set(clamp(s.lidL.x), clamp(s.lidR.x));
     face.low.value.set(clamp(s.low.x), clamp(s.low.x));
     face.gaze.value.set(s.lookX.x, s.lookY.x);
-    face.hatGap.value = s.hatHop.x;
-    const hatTurn = s.hatRoll.x + s.roll.x * 0.12 - 0.44 * hatFix.knock;
-    rig.hat.set(hatTurn, s.hatHop.x);
+
+    const settled = still || dt >= 0.1;
+    if (still) hat.settle();
+    else {
+      once("pat" + hatTap, hatFix.reach > 0.9 && hatFix.knock < 0.05, () => hat.press(1.6));
+      const pull = shake.head(head.move.value.y, dt);
+      hat.move(
+        {
+          pull: settled ? 0 : pull,
+          nod: V("pitch"),
+          roll: V("roll") + 0.012 * V("sway"),
+          held: hatHop + 9 * tip + 5 * hatFix.knock,
+          // Knocked over one eye and a little round, until the paw has it.
+          sits: {
+            x: 0.2 * hatFix.knock - 0.1 * tip,
+            y: 0.45 * hatFix.knock,
+            z: s.roll.x * 0.12 - 0.36 * hatFix.knock + 0.3 * tip * (1 - hatFix.knock),
+          },
+          pinch: tip,
+          wind: s.wind.x,
+          time,
+        },
+        dt,
+      );
+    }
+    const { tilt } = hat;
+    face.hatGap.value = hat.up;
+    rig.hat.hat.value = hat.up;
+    rig.hat.tilt.value.set(tilt.x, tilt.y, tilt.z);
+    rig.hat.brim.value.set(...hat.brim);
+    rig.hat.crown.value.set(...hat.crown);
+    rig.hat.middle.value.set(...rig.onHead(514, 435, 0));
 
     // Things a paw may go to, wherever they are now: hat brim, mouth, tummy
     // and the floor in front of him.
-    const brimX = 92 * Math.cos(hatTurn) + 26 * Math.sin(hatTurn),
-      brimY = 26 * Math.cos(hatTurn) - 92 * Math.sin(hatTurn);
-    const brim = rig.onHead(566 + brimX, 318 + brimY - s.hatHop.x, 110),
+    const brimX = 92 * Math.cos(tilt.z) + 26 * Math.sin(tilt.z),
+      brimY = 26 * Math.cos(tilt.z) - 92 * Math.sin(tilt.z);
+    const brim = rig.onHead(566 + brimX, 318 + brimY - hat.up, 110),
       lips = rig.onHead(514, 540, 150);
 
     const paws: number[][] = [];
@@ -991,11 +1019,39 @@ export function makeMonster(scene: T.Scene) {
     );
     body.seated.value = 1 - stand;
 
-    const strap = rig.carried(346, 652);
+    const strap = rig.carried(352, 660);
     // It swings out and round to his side as he goes.
     const swung = smooth(Math.abs(whirl), 0, 7);
-    bag.move.value.set(strap[0] + 166 - 26 * away - 14 * swung, strap[1] - 239 + 6 * adjust + 16 * swung, -8 * away);
-    bag.turn.value.set(0, -0.75 * away, s.bag.x - 0.3 * swung - s.sway.x * 0.0009 + 0.44 * bagFix.knock);
+    if (still) satchel.settle();
+    else {
+      const pullX = shake.strapX(strap[0], dt),
+        pullY = shake.strapY(strap[1], dt);
+      once("moth", !!guest && guest.scale > 0.05, () => {
+        satchel.open(12);
+        satchel.knock(-1.2, 120);
+      });
+      satchel.move(
+        {
+          pullX: settled ? 0 : pullX,
+          pullY: settled ? 0 : pullY,
+          swing: 0.16 * adjust - 0.3 * swung - s.sway.x * 0.0009 + 0.26 * bagFix.knock,
+          twist: -0.75 * away + 0.2 * bagFix.knock,
+          shut: Math.max(bagFix.reach * (1 - smooth(bagFix.knock, 0.3, 0.95)), sleep || eat ? 0.4 : 0),
+        },
+        dt,
+      );
+    }
+    const hung = satchel.turn;
+    bag.move.value.set(
+      strap[0] + 154 - 26 * away - 14 * swung,
+      strap[1] - 238 + 6 * adjust + 16 * swung + satchel.up,
+      -8 * away,
+    );
+    bag.turn.value.set(hung.x, hung.y, hung.z);
+    bag.flap.value.set(...satchel.flap);
+    bag.sag.value.set(...satchel.sag);
+    bag.note.value = satchel.note;
+    bag.tie.value.set(...rig.carried(468, 672 - 25 * smooth(away, 0.1, 0.5)), 122);
     const tuck = smooth(stand, 0.03, 0.11);
     legs.forEach((leg, i) => {
       const d = i * 2 - 1;
