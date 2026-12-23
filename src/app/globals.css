@@ -223,19 +223,24 @@
       border-bottom-color: #fff9e9;
       border-top: none;
     }
-    /* What he says as he wakes, laid over the rug so that nothing moves when it goes. */
+    /* What he says as he wakes: a bubble over his head. main.ts sets "top" to the top of his head. */
     #hello {
       position: absolute;
       z-index: 1;
-      bottom: calc(100% + 2px);
       left: 50%;
-      translate: -50% 0;
+      translate: -50% calc(-100% - 8px);
       box-sizing: border-box;
       width: max-content;
-      max-width: min(100%, 320px);
+      max-width: min(94%, 310px);
       margin: 0;
       padding: 10px 18px;
       pointer-events: none;
+    }
+    #hello:before {
+      top: 100%;
+      border: 12px solid transparent;
+      border-top-color: #fff9e9;
+      border-bottom: none;
     }
     #safe > div {
       display: flex;
@@ -662,10 +667,13 @@
         }
       }
 
-      #letter,
-      #hello {
+      #letter {
         animation: pop 0.35s ease-out;
         transform-origin: 50% 0;
+      }
+      #hello {
+        animation: pop 0.35s ease-out;
+        transform-origin: 50% 100%;
       }
 
       :is(button, #safe a):not(#pet) {

@@ -928,6 +928,7 @@ function drawFrame(ms: number) {
   if (petBox + petTop !== placed) {
     placed = petBox + petTop;
     Object.assign(pet.style, { width: petBox, height: petBox, top: petTop });
+    bubble.style.top = petTop;
   }
   // The rug centre sits 86% down the original room. Project it to the seat.
   const depth = 1 + 500 / cam.position.z;
