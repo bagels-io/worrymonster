@@ -108,7 +108,9 @@ document.addEventListener("visibilitychange", () => {
 const ctx = new AudioContext(),
   gain = ctx.createGain(),
   buffers: Partial<Record<Sound, AudioBuffer>> = {};
-gain.connect(ctx.destination);
+// Fireworks over music over a cheer would be too loud together, and distort.
+const limiter = new DynamicsCompressorNode(ctx, { threshold: -4, knee: 3, ratio: 20, attack: 0.002, release: 0.15 });
+gain.connect(limiter).connect(ctx.destination);
 const voice = (i: number): Reply => `reply-${String(i + 1).padStart(2, "0")}`;
 const audioReady = Promise.allSettled(
   [...sounds, ...replies.map((_, i) => voice(i))].map(async (name) => {
