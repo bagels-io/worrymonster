@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { preload } from "react-dom";
 import { Help } from "@/components/help";
 import { Hints } from "@/components/hints";
+import { Keep } from "@/components/keep";
 import { Logo } from "@/components/logo";
 import { Share } from "@/components/share";
 import { StartMonster } from "@/components/start-monster";
@@ -161,7 +162,13 @@ export default function Home() {
           <div className="hint">Tap the note when you&apos;re ready</div>
         </section>
         <section id="safe" role="alert" hidden>
-          <p>That&apos;s too big for me to eat. Please tell a real person. I&apos;ll be right here.</p>
+          <p>
+            That&apos;s too big for me to eat. Please tell a real person. I&apos;ll be right here.
+            <span id="noInternet" hidden>
+              {" "}
+              There&apos;s no internet just now, so phone someone you trust, or your local emergency number.
+            </span>
+          </p>
           <div>
             <button id="back">Back</button>
             <a href="https://findahelpline.com" rel="noreferrer">
@@ -170,6 +177,7 @@ export default function Home() {
           </div>
         </section>
       </main>
+      <Keep />
       <small id="version" aria-label="App version">
         {process.env.NEXT_PUBLIC_APP_VERSION}
       </small>

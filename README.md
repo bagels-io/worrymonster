@@ -19,6 +19,7 @@ Use HTTPS for microphone access outside localhost.
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).                     |
 | `src/components/`                   | The help and clue bubbles, the share menu, the logo, and `start-monster.tsx`, which starts the scene in the browser. |
+| `src/offline/`                      | The service worker, which lets the page run with no internet.                                                        |
 | `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check.                 |
 | `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                                |
 | `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                                 |
@@ -47,6 +48,16 @@ The stack and the reasons for it: ~/code/switchboard/docs/STACK.md.
 Only the total number of worries eaten by everyone is saved, on the server through `/api/count`. Each browser also remembers its own count, which makes him grow a little between visits (never while you watch). The worries themselves never leave the browser. English speech recognition runs in the browser using vosk-browser and the bundled Vosk small English US 0.15 model (Apache 2.0). Voice input downloads the model on demand. The safety check uses a local phrase list and cannot identify every unsafe situation. The help link opens a separate website.
 
 There is a lullaby while he sleeps and a livelier theme once he is awake (`src/monster/music.ts`); they and the sound effects load after the page is up. Some browsers require interaction before audible playback. What he says as he wakes, and again each time his reply is put away, is in `src/monster/hellos.json` (a different one each time), and his replies are in `src/monster/replies.json`; each corresponds in order to the numbered audio files, `hello-01.mp3` and `reply-01.mp3` onwards. `art/voice.py` records them, with the voice and settings to use for new lines. No ElevenLabs key is needed at runtime.
+
+## Installed and offline
+
+He can be installed as an app (`src/app/manifest.ts`; `node art/icons.mjs` makes the icons), and runs with no internet. "Get the app" on the sleeping screen (`src/components/keep.tsx`) offers both.
+
+- **The page** and everything on it, about 5 MB, is kept for every visitor by a service worker, `src/offline/worker.js`. With internet, the latest page is always fetched first.
+- **Voice**, about 45 MB more, is kept once someone presses Download there or uses the microphone (`src/lib/offline.ts`).
+- `npm run build` ends with `scripts/offline.mjs`, which writes `public/sw.js`: the worker plus the list of this build's files. New files in `public/img`, `rig`, `audio` and `icons` are included by themselves; anything the page needs from elsewhere has to be added there. `npm run dev` has no worker.
+- Worries eaten offline are added to everyone's total next time there is internet. Only how many is remembered.
+- A new speech model needs a new file name: browsers that have unpacked one keep using it.
 
 ## Art
 

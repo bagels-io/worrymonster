@@ -1,3 +1,4 @@
+import { keepVoice, modelUrl } from "@/lib/offline";
 import type { KaldiRecognizer, Model } from "vosk-browser";
 
 type Session = {
@@ -12,6 +13,26 @@ type Session = {
 };
 
 let model: Promise<Model> | null = null;
+/** Loads the speech engine and its model, which is unpacked into this browser's storage the first time. */
+export function loadModel() {
+  model ??= import("vosk-browser").then(
+    (v) =>
+      new Promise<Model>((resolve, reject) => {
+        // Not createModel(), which never answers if the download fails.
+        const engine = new v.Model(modelUrl, -1);
+        engine.on("load", (e) => (e.event === "load" && e.result ? resolve(engine) : reject(new Error("No model"))));
+        engine.on("error", (e) => {
+          engine.terminate();
+          reject(new Error(e.event === "error" ? e.error : "No model"));
+        });
+      }),
+  );
+  // Only a failed download is worth repeating. A blocked microphone isn't.
+  return model.catch((error) => {
+    model = null;
+    throw error;
+  });
+}
 export function setupVoice(note: HTMLElement, ctx: AudioContext, mute: (listening: boolean) => void) {
   const input = note.querySelector("textarea")!,
     mic = note.querySelector<HTMLButtonElement>("#mic")!,
@@ -79,12 +100,9 @@ export function setupVoice(note: HTMLElement, ctx: AudioContext, mute: (listenin
     status.textContent = "Loading offline voice…";
     try {
       await ctx.resume();
-      model ??= import("vosk-browser").then((v) => v.createModel("/english.tar.gz", -1));
-      // Only a failed download is worth repeating. A blocked microphone isn't.
-      const engine = await model.catch((error) => {
-        model = null;
-        throw error;
-      });
+      const engine = await loadModel();
+      // From now on it works with no internet.
+      void keepVoice();
       if (session !== s) return;
       status.textContent = "Allow microphone access";
       s.stream = await navigator.mediaDevices.getUserMedia({
@@ -130,7 +148,12 @@ export function setupVoice(note: HTMLElement, ctx: AudioContext, mute: (listenin
     } catch (e) {
       if (session !== s) return;
       close(s);
-      status.textContent = (e as Error).name === "NotAllowedError" ? "Microphone blocked" : "Voice unavailable";
+      status.textContent =
+        (e as Error).name === "NotAllowedError"
+          ? "Microphone blocked"
+          : navigator.onLine
+            ? "Voice unavailable"
+            : "Voice needs internet the first time";
     }
   };
   function cancel() {

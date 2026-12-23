@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     "playwright-report/**",
     "test-results/**",
     "data/**",
+    "public/sw.js",
     // Other sessions' worktrees.
     ".claude/**",
   ]),

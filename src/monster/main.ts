@@ -39,6 +39,7 @@ import {
   type Meal,
   type Tickle,
 } from "./surprises";
+import { startOffline } from "@/lib/offline";
 import { site } from "@/lib/site";
 import { makeSynth } from "./synth";
 import { setupVoice } from "./voice";
@@ -122,6 +123,19 @@ function updateCount(value: number) {
   total = Math.max(total ?? 0, value);
   showCount(total.toLocaleString("en-GB"));
   delete badge.dataset.waiting;
+  try {
+    localStorage.setItem("total", String(total));
+  } catch {}
+}
+// Worries eaten with no internet, still to be added to everyone's total: only how many there were.
+function owe(more: number) {
+  try {
+    const owed = Math.max(0, (parseInt(localStorage.getItem("owed") ?? "") || 0) + more);
+    localStorage.setItem("owed", String(owed));
+    return owed;
+  } catch {
+    return 0;
+  }
 }
 async function syncCount(method = "GET") {
   try {
@@ -130,11 +144,31 @@ async function syncCount(method = "GET") {
       keepalive: method === "POST",
     });
     if (res.ok) updateCount((await res.json()).total);
+    if (res.status < 500) return true;
   } catch {}
+  if (method === "POST") owe(1);
+  // What it was last time.
+  try {
+    if (total === null) updateCount(parseInt(localStorage.getItem("total") ?? ""));
+  } catch {}
+  return false;
 }
-syncCount();
+let settling = false;
+async function catchUp() {
+  if (settling) return;
+  settling = true;
+  let online = await syncCount();
+  // The server takes 20 a minute from one visitor. Any more wait for next time.
+  for (let i = 0; i < 15 && online && owe(0) > 0; i++) {
+    owe(-1);
+    online = await syncCount("POST");
+  }
+  settling = false;
+}
+catchUp();
+addEventListener("online", catchUp);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) syncCount();
+  if (!document.hidden) catchUp();
 });
 const ctx = new AudioContext(),
   gain = ctx.createGain(),
@@ -387,6 +421,7 @@ function show(next: State) {
     treat = null;
     shows.stop();
   }
+  $("#noInternet").hidden = navigator.onLine;
   app.dataset.state = next;
   for (const [id, s] of Object.entries({
     wake: "sleep",
@@ -1186,6 +1221,7 @@ async function startApp() {
   // Hidden, not removed: React put it there.
   loading.hidden = true;
   if (state === "sleep") music.play("sleep");
+  startOffline();
   // Fast screens (120Hz and up) gain nothing here but a warm phone.
   let drawn = 0;
   renderer.setAnimationLoop((ms) => {

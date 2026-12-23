@@ -25,6 +25,8 @@ export default defineConfig({
     baseURL: process.env.BASE_URL ?? `http://localhost:${port}`,
     trace: { mode: "retain-on-failure", screenshots: false },
     launchOptions: { args },
+    // page.route() doesn't see what a service worker fetches. offline.spec.ts turns it back on.
+    serviceWorkers: "block",
   },
   webServer: process.env.BASE_URL
     ? undefined

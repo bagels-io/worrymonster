@@ -13,10 +13,11 @@ export const metadata: Metadata = {
   // The card a shared link turns into. Its picture is opengraph-image.jpg, beside this file.
   openGraph: { type: "website", url: "/", siteName: site.name, title: site.name, description: site.description },
   twitter: { card: "summary_large_image" },
-  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
+  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" }, apple: "/icons/apple.png" },
+  appleWebApp: { capable: true, title: site.name, statusBarStyle: "black" },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#15152c" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
