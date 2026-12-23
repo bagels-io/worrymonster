@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { limb, type Pose, reachFor } from "@/monster/arm";
-import { acts, chooseIdle, gesture, gestures, lasts, sleepYawnClock } from "@/monster/idle";
+import { acts, chooseIdle, footfall, gesture, gestures, lasts, sleepYawnClock } from "@/monster/idle";
 import { bursts, chewPhase, flight, fumble, fumbleTime, meals, shuffleBag, tickles } from "@/monster/surprises";
 
 test("no adjacent repeats and all variants per round", () => {
@@ -166,4 +166,43 @@ test("the arms push down nearly straight as he gets up", () => {
       const { elbow } = reachFor(i, (i * 2 - 1) * -59, -281 - rise, -0.15, { bend: 0, upper: 1.25 });
       assert(Math.abs(elbow) < 1.2, `elbow ${elbow} after rising ${rise}`);
     }
+});
+
+test("he turns on his own two feet: one stays put on the rug while the other steps", () => {
+  const at = (facing: number) => [0, 1].map((i) => footfall(facing, i));
+  // Facing us, before and after, both feet are down and straight.
+  for (const turns of [0, 2 * Math.PI, 4 * Math.PI])
+    for (const foot of at(turns)) {
+      assert.ok(Math.abs(foot.turn) < 1e-6);
+      assert.ok(foot.lift < 1e-6);
+    }
+  const step = 0.01;
+  for (let facing = step; facing < 4 * Math.PI; facing += step) {
+    const now = at(facing),
+      next = at(facing + step);
+    assert.ok(Math.min(now[0].lift, now[1].lift) < 0.05, `a foot is down at ${facing}`);
+    now.forEach((foot, i) => {
+      assert.ok(Math.abs(foot.turn) < 0.75, `his foot keeps up at ${facing}`);
+      // A foot on the rug doesn't slide: it falls behind exactly as fast as he turns.
+      if (!foot.lift && !next[i].lift) assert.ok(Math.abs(foot.turn - next[i].turn - step) < 1e-6);
+    });
+  }
+});
+
+test("every time he sits down he bends his knees first and then lands with a bounce", () => {
+  for (const [name, from, rate] of [
+    ["stand", 2.88, 1],
+    ["dance", 3, 1.1],
+    ["twirl", 7, 1],
+  ] as const) {
+    const p = (t: number) => gesture(name, from + t / rate);
+    let last = 1;
+    for (let t = 0.05; t < 1.1; t += 0.01) {
+      assert.ok(p(t).stand <= last + 1e-9, `${name} only goes down`);
+      last = p(t).stand;
+    }
+    assert.ok(p(0.5).stand > 0.45 && p(0.5).stand < 0.65, `${name} squats`);
+    assert.ok(p(0.8).stand < 1e-6, `${name} is down`);
+    assert.ok(p(0.9).lift < -15, `${name} lands with his weight`);
+  }
 });

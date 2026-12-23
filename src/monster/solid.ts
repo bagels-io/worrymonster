@@ -179,8 +179,8 @@ function body() {
   // The tail nobody has seen until now.
   return stack(shape, ball(513, 794, -146, 46, 44, 42), 1, 28);
 }
-/** Half his arms, and with a foot instead of a hand, his legs. */
-function limb(i: number, foot = false) {
+/** Half his arms. */
+function limb(i: number) {
   const left = [
     [546, 312, 2],
     [550, 311, 16],
@@ -213,14 +213,70 @@ function limb(i: number, foot = false) {
   ];
   return stack(
     empty(),
-    (i ? right : left).map(([y, x, r], k, { length }) => {
-      const toe = k / (length - 1);
-      const step = foot ? Math.max(0, toe - 0.5) * 2 : 0;
-      return [y, x, r, (foot ? 4 : 34) + 16 * step, r * (0.8 + 0.3 * step)];
-    }),
-    foot ? 1 : 0,
+    (i ? right : left).map(([y, x, r]) => [y, x, r, 34, r * 0.8]),
+    0,
     28,
   );
+}
+/** How far his heel is behind the middle of his leg, and how high his hip is when he stands. */
+export const LEG = { heel: 58, hip: 154 };
+/** A leg to stand on, around [512, 891]: short and stout, with a flat sole and three toes in front. */
+function leg(i: number) {
+  const d = i * 2 - 1,
+    shape = empty();
+  // [height, half width, middle and half depth]
+  const rings = [
+    [160, 2, 0, 2],
+    [156, 34, 0, 34],
+    [146, 56, 0, 54],
+    [120, 65, 0, 62],
+    [84, 65, 0, 62],
+    [54, 66, 2, 63],
+    [32, 70, 6, 66],
+    [14, 70, 8, 67],
+    [5, 65, 7, 63],
+    [0, 56, 6, 54],
+  ];
+  stack(
+    shape,
+    rings.map(([up, rx, z, rz]) => [891 - up, 512, rx, z, rz]),
+    1,
+    40,
+  );
+  // Bare soles and toes are painted on his seated feet (legL and legR in rig.json).
+  const pad = i ? [661, 845] : [374, 845];
+  loft(
+    shape,
+    5,
+    40,
+    (j, a) => {
+      const r = [58, 54, 40, 20, 0.5][j];
+      return [512 + r * 0.92 * Math.cos(a), 891 + [-3, 0, 0.6, 0.8, 0.8][j], 8 + r * Math.sin(a)];
+    },
+    0,
+    (_, __, [x, , z]) => [pad[0] + (x - 512) * 0.66, pad[1] - (z - 8) * 0.62],
+  );
+  const toe = i ? [675, 804] : [386, 804];
+  for (const [across, z, r] of [
+    [-30, 66, 19],
+    [6, 70, 21],
+    [40, 60, 19],
+  ]) {
+    const x = 512 + d * across;
+    loft(
+      shape,
+      9,
+      18,
+      (j, a) => {
+        const k = (j / 8) * Math.PI,
+          w = Math.max(0.02, Math.sin(k));
+        return [x + r * w * Math.cos(a), 891 - r * 0.86 * (1 + Math.cos(k)), z + r * 1.1 * w * Math.sin(a)];
+      },
+      0,
+      (_, __, p) => [toe[0] + ((p[0] - x) / r) * 11, toe[1] + ((p[1] - 891 + r * 0.86) / r) * 11],
+    );
+  }
+  return shape;
 }
 function hat() {
   // From the button on top, over the crown, round the brim and up inside.
@@ -306,8 +362,8 @@ export const solids = {
   bag,
   armL: () => limb(0),
   armR: () => limb(1),
-  footL: () => limb(0, true),
-  footR: () => limb(1, true),
+  legL: () => leg(0),
+  legR: () => leg(1),
 };
 
 export function solidGeometry(shape: Shape) {

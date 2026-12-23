@@ -51,7 +51,7 @@ The lullaby is queued on page load. Some browsers require interaction before aud
 
 The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding, works out the lighting and lays a plain patch of fur. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`, and `art/wall.py` evens out a patch of the wall and writes `public/img/room.webp`. They need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
 
-The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back.
+The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back. Nobody drew his legs standing up, so those are always 3D: they stay planted on the rug and step round as he turns, and swap with the drawn feet once he has sat down.
 
 | File in `src/monster/` | What                                                                                           |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |

@@ -9,7 +9,7 @@ import type { Prop } from "./idle";
 import { lightRoom, setMood } from "./light";
 import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
 import { makeMonster, type State } from "./monster";
-import { approach, babble, clamp, mouthTrack, smooth, type Track } from "./motion";
+import { approach, babble, clamp, mix, mouthTrack, smooth, type Track } from "./motion";
 import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
 import { makePipeline, grades } from "./pipeline";
@@ -810,7 +810,7 @@ function drawFrame(ms: number) {
     act: cue.act ?? null,
   });
   setMood(mood);
-  const { standing, hop, sway, squash, mouth } = stance;
+  const { standing, hop, sway, squash, mouth, feet } = stance;
   monster.scale.setScalar(size / 100);
   monster.position.y = base + cue.lift * size;
   monster.rotation.z = cue.roll;
@@ -820,19 +820,19 @@ function drawFrame(ms: number) {
   backdrop.contact(
     0,
     lean * 0.25,
-    base + size * 0.035,
+    base + size * (0.035 + 0.035 * standing),
     size * (1.32 - 0.24 * standing - squash) * (0.8 + 0.2 * air),
     size * 0.29,
-    0.8 * (0.45 + 0.55 * air),
+    (0.8 - 0.2 * standing) * (0.45 + 0.55 * air),
   );
   for (const [i, d] of [-1, 1, 0].entries())
     backdrop.contact(
       i + 1,
-      d * size * (0.205 - standing * 0.075) + lean * 0.1,
-      base + size * (d ? 0.006 : 0.024),
-      size * (d ? 0.4 - 0.08 * standing : 0.74 * (1 - standing)) * (1 - squash * 0.6),
+      size * (d ? mix(d * 0.205, feet[i][0], standing) : 0) + lean * 0.1,
+      base + size * (d ? 0.006 + 0.018 * standing : 0.024),
+      size * (d ? 0.4 - 0.1 * standing : 0.74) * (1 - squash * 0.6),
       size * (d ? 0.085 : 0.13),
-      air ** 2,
+      air ** 2 * (d ? 1 / (1 + feet[i][1] * 14) : 1 - standing),
     );
   const petBox = size.toFixed(1) + "px",
     petTop = (H / 2 - base - size).toFixed(1) + "px";

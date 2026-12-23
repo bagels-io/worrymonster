@@ -3,7 +3,7 @@ import { smooth } from "./motion";
 import data from "./rig.json";
 import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 import { BOW, ELBOW, marks, REST, SHOULDER } from "./arm";
-import { solidFur, solidGeometry, solids } from "./solid";
+import { LEG, solidFur, solidGeometry, solids } from "./solid";
 
 // The character is a stack of soft-edged layers cut from the reference art
 // (see art/build.py). Every vertex keeps its art coordinate, so bending the
@@ -33,6 +33,8 @@ const depths: Record<Layer, Depth> = {
 
 const place = /* glsl */ `
 #define ELBOW ${ELBOW.toFixed(3)}
+#define HEEL ${LEG.heel.toFixed(1)}
+#define HIP ${LEG.hip.toFixed(1)}
 uniform vec3 pivot, move, turn;
 uniform vec2 stretch, facing;
 uniform float inset;
@@ -65,6 +67,25 @@ void arc(inout vec2 p, inout float a, inout float left, float len, float turned)
 #endif
 #ifdef LEG
 uniform vec2 toes;
+#endif
+#ifdef STEP
+// A standing leg: the foot is stiff and stays where it is put, the top goes with his hip, and all
+// between them gives. The foot turns about its heel.
+uniform vec3 heel, hip, tread; // tread: toes up, toes out, bulge
+float planted = 1.;
+vec3 trodden(vec3 v, float aside) {
+  v.yz = vec2(cos(tread.x) * v.y + sin(tread.x) * v.z, cos(tread.x) * v.z - sin(tread.x) * v.y);
+  v.xz = vec2(cos(aside) * v.x + sin(aside) * v.z, cos(aside) * v.z - sin(aside) * v.x);
+  return v;
+}
+vec3 stood(vec3 v) {
+  // Fur lies down on the floor instead of going through it.
+  v.y = max(v.y, 0.);
+  float knee = smoothstep(24., 128., v.y);
+  planted = 1. - knee;
+  v.xz *= 1. + tread.z * 4. * knee * planted;
+  return mix(heel + trodden(v + vec3(0., 0., HEEL), tread.y), hip + trodden(v - vec3(0., HIP, 0.), 0.), knee);
+}
 #endif
 // The whole of him, turned round where he stands.
 vec2 whirled(vec2 v) { return vec2(facing.x * v.x + facing.y * v.y, facing.x * v.y - facing.y * v.x); }
@@ -152,6 +173,8 @@ vec3 place(vec2 q, float z) {
 #endif
   bent = a;
   v.xy = mid.x * axis.xy + mid.y * across;
+#elif defined(STEP)
+  v = stood(v);
 #else
   v.xy *= stretch;
 #endif
@@ -173,6 +196,9 @@ vec3 aim(vec3 n) {
 #endif
   n.xy = spin(n.xy, bent);
 #endif
+#ifdef STEP
+  n = normalize(trodden(n, tread.y * planted));
+#endif
   float c = cos(turn.x), t = sin(turn.x);
   n.yz = vec2(c * n.y - t * n.z, t * n.y + c * n.z);
   c = cos(turn.y); t = sin(turn.y);
@@ -185,7 +211,7 @@ vec3 face(vec2 slope) { return aim(normalize(vec3(-slope, 1.))); }`;
 
 // The same bend as it was a frame ago, to know how far each point has moved since.
 const bends =
-  "pivot move turn stretch brow puff ears drop chewX cheek hat sway breath belly jiggle axis curl reach joint marks wrist hinge bow cut toes facing inset".split(
+  "pivot move turn stretch brow puff ears drop chewX cheek hat sway breath belly jiggle axis curl reach joint marks wrist hinge bow cut toes heel hip tread facing inset".split(
     " ",
   );
 const placed =
@@ -196,7 +222,7 @@ const placed =
     .slice(0, place.indexOf("// Follows place()"))
     .replace(/vec2 spin.*\n/, "")
     .replace("vec3 place(", "vec3 wasPlace(")
-    .replace(new RegExp(`\\b(${bends.join("|")}|arc|bent|whirled)\\b`, "g"), "was_$1");
+    .replace(new RegExp(`\\b(${bends.join("|")}|arc|bent|whirled|planted|trodden|stood)\\b`, "g"), "was_$1");
 
 // An arm is drawn as two pieces that overlap in a round elbow, so the forearm
 // can pass in front of his face while the upper arm stays behind his cheek.
@@ -227,7 +253,18 @@ vec3 woollen(vec3 q, vec3 n, float blur) {
 // Keeps the drawn horns off the top of his head, now that they stand apart from it.
 float horned(vec2 p, float skull) { return 1. - skull * smoothstep(98., 122., abs(p.x - 520.)) * (1. - smoothstep(352., 386., p.y)); }
 #endif
-#if defined(HEAD) || defined(BODY)
+#ifdef STEP
+// Nobody drew his legs from the front, so they are plain coat all round, darker under his tummy
+// and down by the rug. While he sits down they come out from under him: hem is where they start.
+uniform vec3 hem;
+float drawn(vec3 n) { return 0.; }
+vec3 sheltered(vec3 c, vec3 at) {
+  float below = hem.x + 26. - at.y;
+  return c * mix(vec3(.34, .24, .42), vec3(1.), max(1. - hem.z, smoothstep(-6., 34., at.y)))
+    * mix(vec3(1.), vec3(.42, .33, .5), hem.z * (1. - smoothstep(0., 62., below)));
+}
+float emerged(vec3 at) { return 1. - smoothstep(-14., 14., at.y - hem.y - 34. * pow(abs(at.x) / 200., 4.)); }
+#elif defined(HEAD) || defined(BODY)
 float drawn(vec3 n) { return smoothstep(.28, .62, n.z); }
 #else
 float drawn(vec3 n) { return smoothstep(.10, .42, n.z); }
@@ -467,8 +504,17 @@ void main() {
   globe *= 1. - fur;
 #endif
   a = 1.;
+#ifdef STEP
+  a = emerged(at);
+  c = sheltered(c, at);
+#endif
   // Tucked-in undersides see less of the room, and the outline catches the light.
-  c *= mix(.62, 1., smoothstep(-1., -.1, n.y));
+  float under = smoothstep(-1., -.1, n.y);
+#ifdef STEP
+  // His soles catch the lamp when he puts his feet up.
+  under = max(under, mix(2.3, 1., fur) * (1. - hem.z));
+#endif
+  c *= mix(.62, 1., under);
   edge = 1. - smoothstep(.10, .55, abs(n.z));
 #endif
 #ifdef BODY
@@ -686,6 +732,10 @@ void main() {
   ao *= 1. - .86 * seated * (1. - smoothstep(-4., 118., 891. - root.y)) * (1. - .35 * smoothstep(110., 200., abs(root.x - 512.)));
   col *= mix(vec3(.10, .055, .16), vec3(1.), ao);
 #endif
+#ifdef STEP
+  grown *= emerged(v);
+  col = sheltered(col, v);
+#endif
   float rim = (1. - smoothstep(.05, .6, abs(n.z))) * (.35 + .65 * s);
   col = shade(col, normalize(n + vec3(0., 0., .6)), .82, mix(.72, 1.04, s), 1., rim);
   col += gleam(c, along, n, s);
@@ -785,9 +835,11 @@ export function makeRig() {
   group.position.z = -24;
   group.visible = false;
   const layers = new T.Group(),
-    rounded = new T.Group();
-  rounded.visible = false;
-  group.add(layers, rounded);
+    rounded = new T.Group(),
+    // His standing legs are always the rounded ones, so his feet never change under him.
+    standing = new T.Group();
+  rounded.visible = standing.visible = false;
+  group.add(layers, rounded, standing);
   const shared = {
     colour: picture(),
     shape: picture(),
@@ -889,8 +941,9 @@ export function makeRig() {
     // The same forearm turned over, thumb up, for when it is folded across him.
     // It fades in over the other, which then goes.
     over = arms.map((arm) => ({ ...arm, fade: f1() })),
-    under = arms.map((arm) => ({ ...arm, fade: f1(1) })),
-    stands = [limb(0), limb(1)];
+    under = arms.map((arm) => ({ ...arm, fade: f1(1) }));
+  const stand = () => ({ ...bone(512, 891), heel: v3(), hip: v3(), tread: v3(), hem: v3(), drag: v2() });
+  const stands = [stand(), stand()];
   const leg = (i: number) => ({
     ...bone(i ? 648 : 380, 891, 130),
     toes: v2(),
@@ -915,7 +968,7 @@ export function makeRig() {
     const all = {
       fade: f1(1),
       shown: layered,
-      inset: f1(name === "hat" ? 35 : name.startsWith("stand") ? 20 : 0),
+      inset: f1(name === "hat" ? 35 : 0),
       ...shared,
       ...where(source),
       ...uniforms,
@@ -963,7 +1016,6 @@ export function makeRig() {
   }
   const paws = ["armL", "armR"] as const,
     feet = ["legL", "legR"] as const;
-  paws.forEach((name, i) => add("stand" + i, name, stands[i], ["LIMB", "PALM"], { order: 10, fur: true, step: 8 }));
   add("body", "body", body, ["BODY"], { order: 12, fur: true });
   feet.forEach((name, i) => add(name, name, legs[i], ["LEG"], { order: 14, fur: true, step: 8 }));
   add("bag", "bag", bag, ["BAG"], { order: 16, step: 20 });
@@ -988,8 +1040,16 @@ export function makeRig() {
     uniforms: Record<string, T.IUniform>,
     defines: string[],
     fur = 0,
+    into = rounded,
   ) {
-    const all = { fade: f1(1), ...shared, ...where(source), ...uniforms, shown: solid, inset: f1() };
+    const all = {
+      fade: f1(1),
+      ...shared,
+      ...where(source),
+      ...uniforms,
+      shown: into === rounded ? solid : f1(1),
+      inset: f1(),
+    };
     const options = {
       uniforms: { ...all, ...before(all) },
       defines: Object.fromEntries(["SOLID", ...defines].map((d) => [d, 1])),
@@ -1018,13 +1078,12 @@ export function makeRig() {
     }
     for (const m of parts) {
       m.frustumCulled = false;
-      rounded.add(m);
+      into.add(m);
     }
     return mesh;
   }
   const own = (limb: (typeof arms)[number]) => ({ ...limb, fade: f1(1), cut: f1() });
-  round("footL", "armL", own(stands[0]), ["LIMB", "PALM"], 0.04);
-  round("footR", "armR", own(stands[1]), ["LIMB", "PALM"], 0.04);
+  feet.forEach((name, i) => round(name, name, stands[i], ["STEP"], 0.045, standing));
   round("body", "body", body, ["BODY"], 0.036);
   round("armL", "armL", own(arms[0]), ["LIMB", "PALM"], 0.04);
   round("armR", "armR", own(arms[1]), ["LIMB", "PALM"], 0.04);
@@ -1032,12 +1091,16 @@ export function makeRig() {
   round("head", "head", face, ["HEAD"], 0.04);
   round("hat", "hat", hat, ["HAT"]);
   // Only his own shapes hide each other. Everything after him goes by drawing order again.
-  const done = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ transparent: true, colorWrite: false }));
-  done.geometry.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(9), 3));
-  done.frustumCulled = false;
-  done.renderOrder = 8;
-  done.onAfterRender = (renderer) => renderer.clearDepth();
-  rounded.add(done);
+  // The same goes for his legs, when they come out in front of him.
+  const cleared = [8, 15].map((order) => {
+    const done = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ transparent: true, colorWrite: false }));
+    done.geometry.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(9), 3));
+    done.frustumCulled = false;
+    done.renderOrder = order;
+    done.onAfterRender = (renderer) => renderer.clearDepth();
+    group.add(done);
+    return done;
+  });
 
   const loader = new T.TextureLoader();
   const textures: T.Texture[] = [];
@@ -1065,11 +1128,11 @@ export function makeRig() {
     shared.wool.value = wool;
     const bin = new Uint16Array(fur);
     for (const grow of coats) grow(bin);
-    rounded.children.forEach((m) => {
-      const [pile, per] = meadow.find(([p]) => p === m) ?? [];
-      const under = rounded.children[rounded.children.indexOf(m) - 1] as T.Mesh;
-      if (pile && per) pile.geometry = solidFur(under.geometry, blade, per);
-    });
+    for (const [pile, per] of meadow) {
+      const all = pile.parent!.children,
+        under = all[all.indexOf(pile) - 1] as T.Mesh;
+      pile.geometry = solidFur(under.geometry, blade, per);
+    }
     group.visible = true;
   });
 
@@ -1111,6 +1174,12 @@ export function makeRig() {
     layers.visible = layered.value > 0;
     rounded.visible = solid.value > 0;
   }
+  /** His standing legs: out of sight, under his tummy, or out in front of him. */
+  function upright(on: boolean, inFront: boolean) {
+    standing.visible = on;
+    for (const done of cleared) done.visible = on || rounded.visible;
+    standing.children.forEach((m, i) => (m.renderOrder = (inFront ? 14 : 6) + (i % 2) * 0.4));
+  }
   function show(name: string, on: boolean) {
     meshes[name].forEach((m) => (m.visible = on));
   }
@@ -1145,6 +1214,7 @@ export function makeRig() {
     carried,
     onHead,
     whirl,
+    upright,
     show,
     order,
   };

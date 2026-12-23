@@ -1,9 +1,10 @@
 import * as T from "three";
-import { gesture, chooseIdle, lasts, sleepYawnClock, type Gesture, type Prop } from "./idle";
+import { gesture, chooseIdle, footfall, lasts, sleepYawnClock, type Gesture, type Prop } from "./idle";
 import { breath as blowing, fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
 import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 import { joint, limb, marks, reachFor, SHOULDER, softBend, type Pose } from "./arm";
 import { makeRig } from "./rig";
+import { LEG } from "./solid";
 import { approach, blinker, clamp, drift, hold, mix, smooth, speech, spring, type Track } from "./motion";
 
 // The performance: what he feels becomes a set of targets, and springs of
@@ -107,7 +108,7 @@ export function makeMonster(scene: T.Scene) {
     reachR: spring(3, 0.9),
     hugL: spring(3, 0.8),
     hugR: spring(3, 0.8),
-    stand: spring(3.2, 0.9),
+    stand: spring(4.6, 0.95),
     dragX: spring(2.6, 0.3),
     dragY: spring(3, 0.3),
     wind: spring(2.4, 0.8),
@@ -147,6 +148,11 @@ export function makeMonster(scene: T.Scene) {
     hop: 0,
     sway: 0,
     squash: 0,
+    /** Across, and how far off the rug. */
+    feet: [
+      [-0.2, 0],
+      [0.2, 0],
+    ] as [number, number][],
     mouth: [0, 0.54] as [number, number],
     nose: [0, 0.63] as [number, number],
     horns: [
@@ -769,7 +775,9 @@ export function makeMonster(scene: T.Scene) {
     s.squash.to(squash, dt);
     s.stand.to(Math.max(g.stand, away), dt);
     const stand = clamp(s.stand.x),
-      rise = stand * 109;
+      rise = stand * 109,
+      // As his bottom goes down his feet come forward, soles towards us.
+      sat = 1 - smooth(stand, 0, 0.45);
     s.belly.to(g.belly, dt);
     s.jiggleX.to(clamp(-V("sway") * 0.05, -16, 16), dt);
     s.jiggleY.to(clamp(-V("squash") * 7 - V("lift") * 0.018, -14, 14), dt);
@@ -982,38 +990,38 @@ export function makeMonster(scene: T.Scene) {
     const swung = smooth(Math.abs(whirl), 0, 7);
     bag.move.value.set(strap[0] + 166 - 26 * away - 14 * swung, strap[1] - 239 + 6 * adjust + 16 * swung, -8 * away);
     bag.turn.value.set(0, -0.75 * away, s.bag.x - 0.3 * swung - s.sway.x * 0.0009 + 0.44 * bagFix.knock);
-    const tuck = smooth(stand, 0.1, 0.5);
+    const tuck = smooth(stand, 0.03, 0.11);
     legs.forEach((leg, i) => {
       const d = i * 2 - 1;
       leg.fade.value = 1 - tuck;
-      leg.move.value.set(-d * 30 * stand + s.sway.x * 0.05, hop * 0.75, 0);
-      leg.stretch.value.set(1 - squeeze * 0.3 - 0.25 * tuck, (1 + squeeze * 0.5) * (1 - 0.6 * tuck));
+      leg.move.value.set(s.sway.x * 0.05, hop * 0.75, 0);
+      leg.stretch.value.set(1 - squeeze * 0.3, 1 + squeeze * 0.5);
       leg.toes.value.set(i ? s.toesR.x : s.toesL.x, g.spread);
       leg.turn.value.set(0, 0, -d * (0.03 * g.spread + 0.004 * hop));
       leg.drag.value.set(s.dragX.x * 0.5, s.dragY.x * 0.5);
       rig.show(i ? "legR" : "legL", tuck < 0.995);
     });
+    rig.upright(stand > 0.03, sat > 0.01);
     stands.forEach((leg, i) => {
       const d = i * 2 - 1,
-        hip = rise + 38 + squeeze * 40,
-        scale = hip / 148;
-      const step = d * g.step * stand;
-      leg.fade.value = smooth(stand, 0.06, 0.32);
-      leg.move.value.set(
-        d * 84 - (SHOULDER[i][0] - 512) + s.sway.x * 0.3,
-        hip - (891 - SHOULDER[i][1]) + Math.max(0, step) * 15,
-        0,
-      );
-      // The knee gives as the foot comes up, and the foot stays level.
-      const knee = Math.max(0, step);
-      leg.stretch.value.x = 1.16 * Math.min(1, scale + 0.15);
-      leg.reach.value.set(scale, scale * (1 - 0.12 * knee));
-      leg.marks.value.set(...marks(i, leg.reach.value.x, leg.reach.value.y));
-      leg.curl.value = -d * 0.42 * knee;
-      leg.wrist.value = d * 0.3 * knee;
-      leg.turn.value.set(0, 0, d * (0.2 * knee - 0.6));
+        stride = footfall(facing, i);
+      // Feet stay put on the rug while he turns above them, then step round one at a time.
+      const lifted = Math.max(stride.lift, Math.max(0, d * g.step) * stand),
+        x = d * mix(90, 133, sat) + s.sway.x * 0.05,
+        z = mix(-LEG.heel, 100, sat),
+        c = Math.cos(stride.turn),
+        n = Math.sin(stride.turn);
+      const up = 17 * lifted + hop * 0.75;
+      leg.heel.value.set(c * x + n * z, up, c * z - n * x);
+      leg.hip.value.set(d * 88 + s.sway.x * 0.05, rise + mix(45, 62, sat) + hop, -40 * sat);
+      leg.tread.value.set(-0.1 * lifted + 1.4 * sat, stride.turn + d * mix(0.12, 0.2, sat), 0.1 * (1 - stand));
+      const hem = rise + hop + 6;
+      leg.hem.value.set(hem, sat > 0.01 ? hem + 190 * smooth(sat, 0.02, 0.7) : 1e4, 1 - sat);
       leg.drag.value.set(s.dragX.x, 0);
-      rig.show("stand" + i, stand > 0.05);
+      stance.feet[i] = [
+        (front * leg.heel.value.x + shared.facing.value.y * (leg.heel.value.z + LEG.heel)) / 670,
+        up / 670,
+      ];
     });
 
     // Where the mouth ended up, in body lengths above the seat.
