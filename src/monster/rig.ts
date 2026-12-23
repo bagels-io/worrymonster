@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import * as T from "three";
 import { smooth } from "./motion";
 import data from "./rig.json";
@@ -1241,7 +1242,7 @@ export function makeRig() {
   const loader = new T.TextureLoader();
   const textures: T.Texture[] = [];
   const texture = async (name: string, srgb = false) => {
-    const t = await loader.loadAsync("/rig/" + name + ".webp");
+    const t = await loader.loadAsync(asset(`/rig/${name}.webp`));
     if (srgb) t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = 4;
     textures.push(t);
@@ -1252,7 +1253,7 @@ export function makeRig() {
     texture("shape"),
     texture("aux"),
     texture("wool", true),
-    fetch("/rig/fur.bin").then((r) => {
+    fetch(asset("/rig/fur.bin")).then((r) => {
       if (!r.ok) throw new Error("fur " + r.status);
       return r.arrayBuffer();
     }),

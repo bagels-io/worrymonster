@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import * as T from "three";
 import { panes, type Backdrop } from "./backdrop";
 import { season } from "./magic";
@@ -62,7 +63,7 @@ const windows = [
   },
 ];
 const cloud = new Image();
-cloud.src = "/img/cloud.png";
+cloud.src = asset("/img/cloud.png");
 function drift(c: CanvasRenderingContext2D, { left, clouds }: (typeof windows)[number], clock: number) {
   if (!cloud.naturalWidth) return;
   for (const [x, y, size, speed] of clouds) {

@@ -3,9 +3,10 @@ import { Help } from "@/components/help";
 import { Logo } from "@/components/logo";
 import { Share } from "@/components/share";
 import { StartMonster } from "@/components/start-monster";
+import { asset } from "@/lib/asset";
 
 // What the scene draws, fetched before its code arrives.
-const art = ["/img/room", "/img/floor", "/rig/atlas", "/rig/shape", "/rig/aux"];
+const art = ["/img/room", "/img/floor", "/rig/atlas", "/rig/shape", "/rig/aux"] as const;
 
 const jar = "M12 13C5 17 4 22 4 28V60Q4 69 13 69H45Q54 69 54 60V28C54 22 53 17 46 13Z";
 // The crumpled worries in the jar: where each sits, its size, turn and paper colour.
@@ -24,9 +25,9 @@ const worries = [
 export default function Home() {
   // The scene's texture loader asks for its pictures with CORS on, so those have to match to be reused.
   for (const name of art)
-    preload(name + ".webp", { as: "image", crossOrigin: name.startsWith("/rig") ? "anonymous" : undefined });
-  preload("/img/logo-parts.webp", { as: "image" });
-  preload("/rig/fur.bin", { as: "fetch", crossOrigin: "anonymous" });
+    preload(asset(`${name}.webp`), { as: "image", crossOrigin: name.startsWith("/rig") ? "anonymous" : undefined });
+  preload(asset("/img/logo-parts.webp"), { as: "image" });
+  preload(asset("/rig/fur.bin"), { as: "fetch", crossOrigin: "anonymous" });
   return (
     <div id="app" data-state="sleep" data-loading="">
       <div id="loading" role="status">

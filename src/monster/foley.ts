@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import { foley, type Foley } from "./cues";
 
 /** The recorded effects. They load after the page is up, and until then there is just no sound. */
@@ -8,7 +9,7 @@ export function makeFoley(ctx: AudioContext, out: AudioNode) {
     load: () =>
       Promise.allSettled(
         foley.map(async (name) => {
-          const response = await fetch(`/audio/fx/${name}.mp3`);
+          const response = await fetch(asset(`/audio/fx/${name}.mp3`));
           if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
         }),
       ),
