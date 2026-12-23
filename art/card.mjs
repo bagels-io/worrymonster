@@ -21,7 +21,8 @@ const cards = [
     height: 630,
     at: "50% 30%",
     shade: "90deg, #070d24a0, #070d2460 36%, #0000 52%",
-    css: ".logo { left: 36px; top: 34px; width: 480px } p { left: 62px; top: 466px; font-size: 50px }",
+    // X lays the page's name over the bottom left corner, from 550px down, so the words stop above it.
+    css: ".logo { left: 40px; top: 24px; width: 440px } p { left: 62px; top: 420px; font-size: 50px }",
   },
   {
     out: join(process.argv[2] ?? ".", "worry-monster-tall.jpg"),
