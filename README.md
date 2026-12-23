@@ -31,7 +31,7 @@ Use HTTPS for microphone access outside localhost.
 
 Before the database, the total was kept in `data/total.json`. The first request carries it over and leaves that file alone.
 
-A shared link shows `src/app/opengraph-image.jpg`, a 1200×630 picture of the sleeping scene without its buttons.
+A shared link shows `src/app/opengraph-image.jpg` (1200×630). `node art/card.mjs <folder>` makes it, laying the logo and words over `art/card.jpg`, and puts a tall 4:5 version from `art/card-tall.jpg` in the folder, for posting as a picture. Both pictures were made with Nano Banana from `art/open.png` and `art/room.jpg`.
 
 ## Where it differs from the default stack
 
