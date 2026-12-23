@@ -108,7 +108,6 @@
     /* One piece of the logo: a letter, the hat, a horn, the moon or a star. See components/logo.tsx. */
     h1 i {
       position: absolute;
-      background-image: url("/img/logo-parts.webp");
     }
     @media (max-height: 720px) and (min-width: 600px) {
       h1 {

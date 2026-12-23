@@ -1,6 +1,7 @@
 import Image from "next/image";
 import type { CSSProperties } from "react";
 import logo from "@/components/logo-parts.json";
+import { asset } from "@/lib/asset";
 import { site } from "@/lib/site";
 
 const { width, height, sheet, parts } = logo;
@@ -13,7 +14,7 @@ export function Logo() {
   return (
     <>
       <Image
-        src="/img/logo-felt.webp"
+        src={asset("/img/logo-felt.webp")}
         alt={site.name}
         width={width}
         height={height}
@@ -34,6 +35,7 @@ export function Logo() {
                 top: percent(y / height),
                 width: percent(w / width),
                 height: percent(h / height),
+                backgroundImage: `url("${asset("/img/logo-parts.webp")}")`,
                 backgroundSize: `${percent(sheet[0]! / w)} ${percent(sheet[1]! / h)}`,
                 backgroundPosition: `${percent(u / (sheet[0]! - w))} ${percent(v / (sheet[1]! - h))}`,
               } as CSSProperties

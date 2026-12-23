@@ -1,5 +1,6 @@
 // The whole scene: importing this module starts it (see src/components/start-monster.tsx).
 // It takes over the markup in src/app/page.tsx, so it only ever runs in the browser.
+import { asset } from "@/lib/asset";
 import * as T from "three";
 import { makeBackdrop } from "./backdrop";
 import { cueClock } from "./cues";
@@ -115,7 +116,7 @@ gain.connect(limiter).connect(ctx.destination);
 const voice = (i: number): Reply => `reply-${String(i + 1).padStart(2, "0")}`;
 const audioReady = Promise.allSettled(
   [...sounds, ...replies.map((_, i) => voice(i))].map(async (name) => {
-    const response = await fetch("/audio/" + name + ".mp3");
+    const response = await fetch(asset(`/audio/${name}.mp3`));
     if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
   }),
 );
@@ -939,7 +940,7 @@ async function loadRoom() {
   const [room, floor] = await Promise.all(
     ["room", "floor"].map(async (name) => {
       const img = new Image();
-      img.src = "/img/" + name + ".webp";
+      img.src = asset(`/img/${name}.webp`);
       await img.decode().catch(() => {});
       return img;
     }),
@@ -975,7 +976,7 @@ async function startApp() {
   }, 15000);
   // The logo comes as its backing and the pieces that go on it, and is no use without both.
   const pieces = new Image();
-  pieces.src = "/img/logo-parts.webp";
+  pieces.src = asset("/img/logo-parts.webp");
   await Promise.allSettled([
     monsterReady,
     loadRoom(),

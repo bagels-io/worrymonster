@@ -1,5 +1,6 @@
 // The lullaby while he sleeps, and his own theme once he is up.
 // Both were cut by art/loop.py, which is where the loop points come from.
+import { asset } from "@/lib/asset";
 export const tunes = {
   sleep: { from: 5, to: 45 },
   awake: { from: 26.4, to: 84 },
@@ -41,7 +42,7 @@ export function makeMusic(ctx: AudioContext, out: AudioNode) {
     async load(tune: Tune) {
       if (tune === "sleep" && wanted === "awake") return;
       try {
-        const response = await fetch(`/audio/music-${tune}.mp3`);
+        const response = await fetch(asset(`/audio/music-${tune}.mp3`));
         if (!response.ok) return;
         buffers[tune] = await ctx.decodeAudioData(await response.arrayBuffer());
         follow();
