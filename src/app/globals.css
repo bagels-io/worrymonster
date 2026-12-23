@@ -71,7 +71,6 @@
       align-items: center;
     }
     #help,
-    #badge,
     #sound,
     #share {
       background: #16182f99;
@@ -302,30 +301,34 @@
       border-radius: 12px;
       font-size: 13px;
     }
+    /* A jar of worries and plain words, with no box around them, so it doesn't look like a button. */
     #badge {
-      display: grid;
-      grid-template-columns: max-content auto;
+      display: flex;
       align-items: center;
-      gap: 1px 10px;
+      gap: 10px;
       text-align: left;
-      line-height: 1.1;
-      padding: 7px 15px 7px 8px;
-      background: #191631cf;
+      font-size: 14px;
+      line-height: 1.2;
+      white-space: nowrap;
+      text-shadow:
+        0 1px 2px #120a22,
+        0 2px 10px #120a22cc;
+    }
+    #badge svg {
+      flex: none;
+      width: 54px;
+      /* Hangs below the header, so the buttons beside it stay where they are. */
+      margin-block: -4px -18px;
+      filter: drop-shadow(0 4px 6px #0d071a88);
     }
     #badge[data-waiting] {
       visibility: hidden;
     }
     #count {
-      display: grid;
-      place-items: center;
-      box-sizing: border-box;
-      padding: 0 6px;
-      background: #ffda84;
-      color: #49284b;
-      border-radius: 18px;
-      min-width: 36px;
-      height: 36px;
-      font: 600 22px var(--font-fredoka);
+      display: block;
+      width: max-content;
+      color: #ffda84;
+      font: 600 28px/1 var(--font-fredoka);
     }
     @media (max-height: 680px) {
       & {
@@ -456,7 +459,6 @@
       #badge {
         font-size: 12px;
         gap: 6px;
-        padding-right: 10px;
       }
     }
     #about > div {
