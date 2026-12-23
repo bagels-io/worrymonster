@@ -3,7 +3,7 @@ import { smooth } from "./motion";
 import data from "./rig.json";
 import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 import { BOW, ELBOW, marks, REST, SHOULDER } from "./arm";
-import { LEG, solidFur, solidGeometry, solids } from "./solid";
+import { BAG, FLAP, HAT, LEG, solidFur, solidGeometry, solids } from "./solid";
 
 // The character is a stack of soft-edged layers cut from the reference art
 // (see art/build.py). Every vertex keeps its art coordinate, so bending the
@@ -17,20 +17,19 @@ type Layer = "head" | "hat" | "body" | "bag" | "armL" | "armR" | "legL" | "legR"
 type Depth = (x: number, y: number) => number;
 const bump = (x: number, y: number, cx: number, cy: number, w: number, h: number) =>
   Math.exp(-(((x - cx) / w) ** 2) - ((y - cy) / h) ** 2);
-const depths: Record<Layer, Depth> = {
+const depths: Record<Exclude<Layer, "hat" | "bag">, Depth> = {
   head: (x, y) =>
     150 * bump(x, y, 514, 446, 214, 176) +
     26 * bump(x, y, 514, 512, 92, 48) -
     34 * Math.min(1, Math.max(0, (Math.abs(x - 514) - 170) / 70)),
-  hat: (x, y) => 92 + 38 * bump(x, y, 578, 300, 84, 70),
   body: (x, y) => 118 * bump(x, y, 512, 715, 226, 176),
-  bag: () => 120,
   armL: (x, y) => 46 + 34 * bump(x, y, 268, 640, 70, 90),
   armR: (x, y) => 46 + 34 * bump(x, y, 758, 640, 70, 90),
   legL: (x, y) => 128 + 30 * bump(x, y, 380, 830, 70, 60),
   legR: (x, y) => 128 + 30 * bump(x, y, 648, 830, 70, 60),
 };
 
+const glsl = (...v: number[]) => v.map((x) => x.toFixed(5)).join(", ");
 const place = /* glsl */ `
 #define ELBOW ${ELBOW.toFixed(3)}
 #define HEEL ${LEG.heel.toFixed(1)}
@@ -45,7 +44,28 @@ uniform vec2 puff, ears;
 uniform float drop, chewX, cheek;
 #endif
 #ifdef HAT
-uniform vec2 hat;
+// How far it is off his head, its tilt, and how its brim and crown are bent (see loose.ts).
+uniform float hat;
+uniform vec3 tilt, crown;
+uniform vec4 brim;
+#define HAT_AT vec3(${glsl(...HAT.at)})
+#define HAT_AXES mat3(${glsl(...HAT.axes.flat())})
+#endif
+#ifdef BAG
+uniform vec2 flap;
+uniform vec4 sag;
+uniform float note;
+// Where on his front the strap goes on from.
+uniform vec3 tie;
+#define BAG_AT vec3(${glsl(...BAG.at)})
+#define BAG_AXES mat3(${glsl(...BAG.axes.flat())})
+// Carry on for a length while turning: p is height and depth, a the way we are going.
+void coil(inout vec2 p, inout float a, inout float left, float len, float turned) {
+  float t = clamp(left, -2., len), b = a + turned * t / len;
+  p += abs(b - a) < 1e-4 ? t * vec2(sin(a), cos(a)) : t * vec2(cos(a) - cos(b), sin(b) - sin(a)) / (b - a);
+  a = b;
+  left -= t;
+}
 #endif
 #ifdef BODY
 uniform float sway, breath, belly;
@@ -110,7 +130,52 @@ vec3 place(vec2 q, float z) {
   q = k + spin(q - k, w * (s < 0. ? ears.x : -ears.y));
 #endif
 #ifdef HAT
-  q = vec2(566., 318.) + spin(q - vec2(566., 318.), -hat.x) - vec2(0., hat.y);
+  vec3 l = vec3(q.x, -q.y, z);
+  float r = length(l.xz), up = clamp(l.y / 72., 0., 1.);
+  vec2 way = l.xz / max(r, 1e-3);
+  // The further out, the easier the brim bends, and bending draws its edge in.
+  float edge = max(0., r - 60.) / 38.,
+    flex = pow(edge, 1.4) * (brim.x + brim.y * way.x + brim.z * way.y + brim.w * (way.x * way.x - way.y * way.y));
+  l.y += flex;
+  l.xz -= way * flex * flex * .012 * edge;
+  l.y *= 1. + crown.x * step(0., l.y);
+  l.xz *= 1. - .45 * crown.x * (.4 + .6 * sin(3.14159 * min(1., up + .25)));
+  l.xz += crown.yz * up * up;
+  l.xz = vec2(cos(tilt.y) * l.x + sin(tilt.y) * l.z, cos(tilt.y) * l.z - sin(tilt.y) * l.x);
+  // It tips about a point inside his head, so it slides over the curve of it.
+  l = HAT_AXES * l + vec3(HAT_AT.x - 566., 318. - HAT_AT.y, HAT_AT.z);
+#ifdef FRONT
+  // As far forward as the drawing of his head, which it has to move with.
+  l.z += 45.;
+#endif
+  l.yz = vec2(cos(tilt.x) * l.y - sin(tilt.x) * l.z, sin(tilt.x) * l.y + cos(tilt.x) * l.z);
+  l.xy = spin(l.xy, tilt.z);
+  q = vec2(566. + l.x, 318. - l.y - hat);
+  z = l.z;
+#endif
+#ifdef BAG
+  vec3 l = vec3(q.x, -q.y, z);
+  if (woolly > 5.5) l = vec3(${glsl(BAG.wide / 2 - 3)}, ${glsl(BAG.top - 20)}, 0.);
+  else if (woolly > 4.) l += vec3(note * .12, note, 0.);
+  else if (woolly > 1.5) {
+    // The flap: over the top, round the front edge and down. It loosens as it opens.
+    float a = flap.x, left = q.y;
+    vec2 p = vec2(${glsl(BAG.top + 0.6, -BAG.deep / 2)});
+    coil(p, a, left, ${glsl(FLAP.fold - FLAP.bend / 2 - 1)}, .25 * flap.y);
+    coil(p, a, left, ${glsl(FLAP.bend)}, -mix(1.571, .35, smoothstep(0., 1.8, flap.x)));
+    coil(p, a, left, 80., flap.y * (flap.x < .1 ? .3 : 1.));
+    p += z * vec2(cos(a), -sin(a));
+    l = vec3(q.x, p);
+  }
+  // The strap holds its top. The rest of it is soft, and full.
+  float low = clamp((${glsl(BAG.top)} - l.y) / ${glsl(BAG.high)}, 0., 1.);
+  l.xz *= 1. + sag.w * sin(3.14159 * low) - .5 * sag.z * low;
+  l.y -= sag.z * low * ${glsl(BAG.high)};
+  l.xz += sag.xy * low * low;
+  l.y += .012 * sag.x * low * l.x;
+  l = BAG_AXES * l;
+  q = vec2(BAG_AT.x + l.x, BAG_AT.y - l.y);
+  z = BAG_AT.z + l.z;
 #endif
 #ifdef BODY
   float up = (891. - q.y), h = clamp(up / 330., 0., 1.2);
@@ -184,6 +249,16 @@ vec3 place(vec2 q, float z) {
   v.xz = vec2(c * v.x + t * v.z, c * v.z - t * v.x);
   v.xy = spin(v.xy, turn.z);
   v += vec3(pivot.x - 512., 891. - pivot.y, pivot.z - inset) + move;
+#ifdef BAG
+  if (woolly > 5.5) {
+    // The end of the strap: from the bag to him, slack when they are close.
+    float t = clamp(-position.y / 40., 0., 1.), far = distance(v, tie);
+    vec2 way = (tie.xy - v.xy) / max(1., length(tie.xy - v.xy));
+    v = mix(v, tie, t);
+    v.y -= 4. * t * (1. - t) * clamp(.4 * (50. - far), 0., 14.);
+    v += vec3(position.x * vec2(-way.y, way.x), position.z);
+  }
+#endif
   v.xz = whirled(v.xz);
   return v + vec3(0., 0., inset);
 }
@@ -211,7 +286,7 @@ vec3 face(vec2 slope) { return aim(normalize(vec3(-slope, 1.))); }`;
 
 // The same bend as it was a frame ago, to know how far each point has moved since.
 const bends =
-  "pivot move turn stretch brow puff ears drop chewX cheek hat sway breath belly jiggle axis curl reach joint marks wrist hinge bow cut toes heel hip tread facing inset".split(
+  "pivot move turn stretch brow puff ears drop chewX cheek hat tilt crown brim flap sag note tie sway breath belly jiggle axis curl reach joint marks wrist hinge bow cut toes heel hip tread facing inset".split(
     " ",
   );
 const placed =
@@ -222,7 +297,7 @@ const placed =
     .slice(0, place.indexOf("// Follows place()"))
     .replace(/vec2 spin.*\n/, "")
     .replace("vec3 place(", "vec3 wasPlace(")
-    .replace(new RegExp(`\\b(${bends.join("|")}|arc|bent|whirled|planted|trodden|stood)\\b`, "g"), "was_$1");
+    .replace(new RegExp(`\\b(${bends.join("|")}|arc|coil|bent|whirled|planted|trodden|stood)\\b`, "g"), "was_$1");
 
 // An arm is drawn as two pieces that overlap in a round elbow, so the forearm
 // can pass in front of his face while the upper arm stays behind his cheek.
@@ -284,6 +359,10 @@ attribute vec3 bulge;
 #endif
 varying vec2 art;
 varying vec3 normalW, at;
+#ifdef HAT
+uniform vec3 middle;
+varying float buried;
+#endif
 ${placed}
 void main() {
 #ifdef SOLID
@@ -292,7 +371,21 @@ void main() {
   bare = normal;
   plain = woolly;
   at = place(position.xy, position.z);
+#ifdef LOOSE
+  // Cloth bends every which way: see where two steps along it lead.
+  vec3 one = normalize(cross(normal, abs(normal.x) < .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.))), two = cross(normal, one);
+  normalW = cross(
+    place(position.xy + .5 * vec2(one.x, -one.y), position.z + .5 * one.z) - at,
+    place(position.xy + .5 * vec2(two.x, -two.y), position.z + .5 * two.z) - at);
+  normalW = dot(normalW, normalW) > 1e-6 ? normalize(normalW) : vec3(0., 0., 1.);
+#ifdef HAT
+  // In front of him nothing hides what is behind his head, so work out what that is.
+  vec2 round = (vec2(at.x - middle.x, at.y - middle.y)) / vec2(204., 168.);
+  buried = 160. * sqrt(max(0., 1. - dot(round, round))) - 30. - at.z + middle.z - 900. * max(0., dot(round, round) - .97);
+#endif
+#else
   normalW = aim(normal);
+#endif
 #else
   art = position.xy;
   at = place(position.xy, bulge.x);
@@ -315,6 +408,12 @@ uniform float time, gust, fade, shown;
 ${motionFragment}
 varying vec2 art;
 varying vec3 normalW, at;
+#ifdef HAT
+varying float buried;
+#endif
+#ifdef BAG
+uniform vec2 flap;
+#endif
 #ifdef PALM
 uniform vec4 palmBox, palmFrame;
 uniform float palm, cut;
@@ -491,6 +590,9 @@ void main() {
   a *= horned(art, plain);
 #endif
   float fur = mix(smoothstep(.25, .7, extra.r), 1., plain) * (1. - drawn(m) * smoothstep(.3, .8, a));
+#ifdef LOOSE
+  fur = 0.;
+#endif
   vec2 lod = max(abs(dFdx(model.xy)), abs(dFdy(model.xy))) + max(abs(dFdx(model.z)), abs(dFdy(model.z)));
   vec3 hide = woollen(model, m, log2(max(1., max(lod.x, lod.y) * .8)));
 #ifdef BODY
@@ -504,6 +606,23 @@ void main() {
   globe *= 1. - fur;
 #endif
   a = 1.;
+#ifdef LOOSE
+  // Dark inside, and the lining of the flap has never seen the sun.
+  if (plain > 5.5) c = mix(vec3(.21, .165, .11), vec3(.31, .25, .17), smoothstep(8.5, 6.5, abs(model.x)));
+  else if (plain > 4.) c = vec3(.80, .74, .60) * (1. - .3 * smoothstep(.25, .1, abs(fract(model.y / 7.) - .5)));
+  else c *= plain > 1.5 ? mix(vec3(1.), vec3(.68, .6, .55), plain - 2.) : mix(vec3(1.), vec3(.4, .33, .33), plain);
+#endif
+#ifdef BAG
+  if (plain < .5 && model.z > 0.) {
+    // The flap shades what is just below it, for as long as it is shut.
+    float w = clamp(model.x / ${(BAG.wide / 2).toFixed(1)}, -1., 1.), below = model.y + ${BAG.top.toFixed(1)} - 54. * (.36 + .64 * sqrt(1. - .86 * w * w));
+    c *= 1. - .6 * exp(-max(0., below) / 6.) * (1. - smoothstep(0., .7, flap.x));
+  }
+  if (plain > 5.5) a = 1. - smoothstep(33., 40., -model.y);
+#endif
+#if defined(HAT) && defined(FRONT)
+  a = 1. - smoothstep(0., 16., buried);
+#endif
 #ifdef STEP
   a = emerged(at);
   c = sheltered(c, at);
@@ -541,6 +660,15 @@ void main() {
   slope *= (1. - fur) / max(1e-4, max(length(dx), length(dy)));
   relief = mix(relief, vec4(.5, .5, .62, 1.), fur);
   fuzz = mix(fuzz, 1., fur);
+#ifdef LOOSE
+  // Most of the relief is the shape it was drawn in, and that shape is real here.
+#ifdef HAT
+  slope *= .3;
+#else
+  slope *= .08;
+#endif
+  relief.zw = mix(relief.zw, vec2(.62, 1.), .85);
+#endif
   // Light soaks through a deep coat, so no side of him that we can see goes black.
   n = normalize(n + vec3(0., 0., .6 * fuzz));
 #else
@@ -956,15 +1084,15 @@ export function makeRig() {
     fade: f1(1),
   });
   const legs = [leg(0), leg(1)];
-  const bag = { ...bone(346, 652, 118), drag: v2() };
-  const hat = { ...head, hat: v2() };
+  const bag = { ...bone(352, 660, 96), flap: v2(), sag: v4([0, 0, 0, 0]), note: f1(), tie: v3() };
+  const hat = { ...head, hat: f1(), tilt: v3(), crown: v3(), brim: v4([0, 0, 0, 0]), middle: v3() };
 
   const meshes: Record<string, T.Mesh[]> = {},
     coats: ((bin: Uint16Array) => void)[] = [];
   type Look = { order: number; fur?: boolean; step?: number; keep?: (x: number, y: number) => boolean };
   function add(
     name: string,
-    source: Layer,
+    source: keyof typeof depths,
     uniforms: Record<string, T.IUniform>,
     defines: string[],
     { order, fur = false, step = 6, keep }: Look,
@@ -973,7 +1101,7 @@ export function makeRig() {
     const all = {
       fade: f1(1),
       shown: layered,
-      inset: f1(name === "hat" ? 35 : 0),
+      inset: f1(),
       ...shared,
       ...where(source),
       ...uniforms,
@@ -1023,7 +1151,6 @@ export function makeRig() {
     feet = ["legL", "legR"] as const;
   add("body", "body", body, ["BODY"], { order: 12, fur: true });
   feet.forEach((name, i) => add(name, name, legs[i], ["LEG"], { order: 14, fur: true, step: 8 }));
-  add("bag", "bag", bag, ["BAG"], { order: 16, step: 20 });
   // Each piece only grows the strands on its own side of the elbow, and a little past it.
   const near = (i: number, side: number) => (x: number, y: number) => {
     const [ex, ey] = elbow(i);
@@ -1036,7 +1163,6 @@ export function makeRig() {
     add("over" + i, name, over[i], ["LIMB", "PALM", "FORE", "FLIP"], look);
   });
   add("head", "head", face, ["HEAD"], { order: 20, fur: true, step: 5 });
-  add("hat", "hat", hat, ["HAT"], { order: 22, step: 10 });
 
   const meadow: [T.Mesh, number][] = [];
   function round(
@@ -1046,13 +1172,14 @@ export function makeRig() {
     defines: string[],
     fur = 0,
     into = rounded,
+    order = 6,
   ) {
     const all = {
       fade: f1(1),
       ...shared,
       ...where(source),
       ...uniforms,
-      shown: into === rounded ? solid : f1(1),
+      shown: into === rounded ? solid : into === layers ? layered : f1(1),
       inset: f1(),
     };
     const options = {
@@ -1064,7 +1191,7 @@ export function makeRig() {
       solidGeometry(solids[name]()),
       new T.ShaderMaterial({ ...options, vertexShader: layerVertex, fragmentShader: layerFragment }),
     );
-    mesh.renderOrder = 6;
+    mesh.renderOrder = order;
     const parts = [mesh];
     if (fur) {
       const pile = new T.Mesh(
@@ -1092,12 +1219,16 @@ export function makeRig() {
   round("body", "body", body, ["BODY"], 0.036);
   round("armL", "armL", own(arms[0]), ["LIMB", "PALM"], 0.04);
   round("armR", "armR", own(arms[1]), ["LIMB", "PALM"], 0.04);
-  round("bag", "bag", bag, []);
+  round("bag", "bag", bag, ["BAG", "LOOSE"]);
   round("head", "head", face, ["HEAD"], 0.04);
-  round("hat", "hat", hat, ["HAT"]);
+  round("hat", "hat", hat, ["HAT", "LOOSE"]);
+  // They have every side, so they are the same thing whichever way he faces: in front they only take
+  // their turn among the layers.
+  round("bag", "bag", bag, ["BAG", "LOOSE", "FRONT"], 0, layers, 16);
+  round("hat", "hat", hat, ["HAT", "LOOSE", "FRONT"], 0, layers, 22);
   // Only his own shapes hide each other. Everything after him goes by drawing order again.
   // The same goes for his legs, when they come out in front of him.
-  const cleared = [8, 15].map((order) => {
+  const cleared = [8, 15, 15.5, 22.5].map((order) => {
     const done = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ transparent: true, colorWrite: false }));
     done.geometry.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(9), 3));
     done.frustumCulled = false;
@@ -1182,7 +1313,7 @@ export function makeRig() {
   /** His standing legs: out of sight, under his tummy, or out in front of him. */
   function upright(on: boolean, inFront: boolean) {
     standing.visible = on;
-    for (const done of cleared) done.visible = on || rounded.visible;
+    cleared.forEach((done, i) => (done.visible = i > 1 || on || rounded.visible));
     standing.children.forEach((m, i) => (m.renderOrder = (inFront ? 14 : 6) + (i % 2) * 0.4));
   }
   function show(name: string, on: boolean) {
@@ -1208,7 +1339,7 @@ export function makeRig() {
     shared,
     head,
     face,
-    hat: hat.hat.value,
+    hat,
     body,
     arms,
     over,

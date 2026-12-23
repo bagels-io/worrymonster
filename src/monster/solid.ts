@@ -23,7 +23,7 @@ function loft(
   rings: number,
   around: number,
   at: (ring: number, angle: number) => Point,
-  woolly: number,
+  woolly: number | ((ring: number, angle: number) => number),
   skin: (ring: number, angle: number, p: Point) => [number, number] = (_, __, p) => [p[0], p[1]],
 ) {
   const first = shape.point.length / 3;
@@ -33,7 +33,7 @@ function loft(
         p = at(j, angle);
       shape.point.push(...p);
       shape.skin.push(...skin(j, angle, p));
-      shape.woolly.push(woolly);
+      shape.woolly.push(typeof woolly === "number" ? woolly : woolly(j, angle));
       if (!j) continue;
       const a = first + j * around + i,
         b = first + j * around + ((i + 1) % around);
@@ -278,83 +278,192 @@ function leg(i: number) {
   }
   return shape;
 }
-function hat() {
-  // From the button on top, over the crown, round the brim and up inside.
-  const line = [
-    [0.5, 87],
-    [7, 87],
-    [11, 84],
-    [13, 79],
-    [27, 76],
-    [42, 68],
-    [53, 55],
-    [59, 38],
-    [61, 20],
-    [63, 13],
-    [76, 6],
-    [89, -3],
-    [98, -11],
-    [98, -15],
-    [88, -10],
-    [70, -2],
-    [58, 4],
-    [2, 8],
-  ];
-  // It sits a touch to one side and forward, as he likes it.
-  const roll = 0.255,
-    nod = 0.13,
-    [cx, cy, cz] = [573, 291, 12];
-  const tilted = (x: number, y: number, z: number): Point => {
-    const up = y * Math.cos(nod) - z * Math.sin(nod),
-      out = y * Math.sin(nod) + z * Math.cos(nod);
-    return [cx + x * Math.cos(roll) + up * Math.sin(roll), cy + x * Math.sin(roll) - up * Math.cos(roll), cz + out];
+/** Something of his with a frame of its own: where its middle is, and which way it faces in the drawing. */
+type Frame = { at: Point; axes: [Point, Point, Point] };
+/** Its own x, y (up) and z, turned by `yaw`, tipped forward by `nod` and leaned to the right by `lean`. */
+function frame(at: Point, yaw: number, nod: number, lean: number): Frame {
+  const turned = ([x, y, z]: Point): Point => {
+    const u = x * Math.cos(yaw) - z * Math.sin(yaw),
+      w = x * Math.sin(yaw) + z * Math.cos(yaw);
+    const v = y * Math.cos(nod) - w * Math.sin(nod);
+    return [
+      u * Math.cos(lean) + v * Math.sin(lean),
+      v * Math.cos(lean) - u * Math.sin(lean),
+      w * Math.cos(nod) + y * Math.sin(nod),
+    ];
   };
-  return loft(
-    empty(),
-    line.length,
-    AROUND,
-    (j, a) => tilted(line[j][0] * Math.cos(a), line[j][1], line[j][0] * Math.sin(a)),
-    0,
-    // Wrapped round, so the canvas never stretches.
-    (j, a) => {
-      const [r, h] = line[j],
-        across = 1 - (2 / Math.PI) * Math.abs(((a + Math.PI) % (2 * Math.PI)) - Math.PI);
-      const x = r * 0.88 * across,
-        up = Math.min(h, 80) * 0.92 - (r > 63 ? 10 * Math.sqrt(1 - across * across) : 0);
-      return [cx + x * Math.cos(roll) + up * Math.sin(roll), 300 + x * Math.sin(roll) - up * Math.cos(roll)];
-    },
-  );
+  return { at, axes: [turned([1, 0, 0]), turned([0, 1, 0]), turned([0, 0, 1])] };
+}
+/** Where a point of it is in the drawing. */
+const drawnAt = ({ at, axes }: Frame, p: Point): [number, number] => [
+  at[0] + axes[0][0] * p[0] + axes[1][0] * p[1] + axes[2][0] * p[2],
+  at[1] - axes[0][1] * p[0] - axes[1][1] * p[1] - axes[2][1] * p[2],
+];
+// His hat sits a touch to one side. His satchel is drawn from its corner, hanging crooked.
+export const HAT = frame([573, 291, 12], 0, 0.2, 0.262);
+export const BAG = { ...frame([343, 708, 96], 0.65, 0.1, 0.34), wide: 80, high: 94, deep: 54, top: 46 };
+// Both are made in their own frame, y pointing down like everything else, and the shader bends them
+// there before it puts them on him. `woolly` tells it which part is which:
+// 0 outside, 1 inside, 2 to 3 the flap and its lining, 5 the notes, 6 the strap.
+
+function hat() {
+  // From the button on top, over the crown and round the brim. Then up inside.
+  const outside = [
+    [0.5, 80.6],
+    [5, 80.6],
+    [9, 78.4],
+    [11.5, 74.5],
+    [18, 72.8],
+    [27, 69.4],
+    [35, 65],
+    [42, 59.4],
+    [48, 52.6],
+    [53, 43.7],
+    [57, 33.6],
+    [59.5, 22.4],
+    [61, 12],
+    [64, 9],
+    [70, 6],
+    [77, 3],
+    [84, -0.5],
+    [91, -4],
+    [96, -6],
+    [98, -7.5],
+  ];
+  const inside = [
+    [98, -7.5],
+    [97, -9.5],
+    [91, -7.5],
+    [84, -4],
+    [77, -0.5],
+    [70, 2],
+    [62, 5],
+    [57, 15.7],
+    [50, 40.3],
+    [30, 60.5],
+    [0.5, 67.2],
+  ];
+  const shape = empty();
+  for (const [part, line] of [outside, inside].entries())
+    loft(
+      shape,
+      line.length,
+      AROUND,
+      (j, a) => {
+        const [r, up] = line[j];
+        // The brim is up at the sides and down in front.
+        return [r * Math.cos(a), -up - 3 * Math.cos(2 * a) * Math.max(0, (r - 62) / 36) ** 1.5, r * Math.sin(a)];
+      },
+      // Under the brim it is nearly as light as on top.
+      (j) => (part && j < 6 ? 0.3 : part),
+      // Seen from in front this is the drawing. Round the side it keeps going instead of stretching.
+      (j, a, [, y, z]) => {
+        const round = 1 - (2 / Math.PI) * Math.abs(((a + Math.PI) % (2 * Math.PI)) - Math.PI),
+          x = line[j][0] * (0.72 * Math.cos(a) + 0.28 * round);
+        const [px, py] = drawnAt(HAT, [x, -y, Math.abs(z)]);
+        return [575 + (px - 575) * 0.965, 280 + (py - 282) * 0.81];
+      },
+    );
+  return shape;
 }
 function bag() {
-  const [cx, cy, w, h] = [345, 714, 52, 52],
-    line = [
-      [-17, 0.01],
-      [-17, 0.86],
-      [-14, 0.97],
-      [-8, 1],
-      [8, 1],
-      [14, 0.97],
-      [17, 0.86],
-      [17, 0.01],
-    ];
-  const round = (v: number) => Math.sign(v) * Math.abs(v) ** 0.42;
-  return loft(
-    empty(),
-    line.length,
-    32,
+  const { wide, high, deep, top } = BAG,
+    bottom = top - high,
+    shape = empty();
+  const round = (v: number, k: number) => Math.sign(v) * Math.abs(v) ** k;
+  const inArt = (p: Point): [number, number] => {
+    const [x, y] = drawnAt(BAG, p);
+    return [345 + (x - 345) * 0.9, 711 + (y - 711) * 0.92];
+  };
+  // [how wide, height]: over the rim, down the outside and in under the bottom.
+  const outside: [number, number][] = [
+    [0.93, top - 1],
+    [0.96, top],
+    [0.99, top - 1.5],
+  ];
+  for (let k = 1; k <= 18; k++)
+    outside.push([1 + 0.035 * Math.sin((k / 18) * Math.PI), top - 2 - (k / 18) * (high - 11)]);
+  outside.push([0.985, bottom + 5], [0.94, bottom + 2], [0.86, bottom + 0.4], [0.6, bottom], [0.01, bottom]);
+  const inside: [number, number][] = [
+    [0.01, bottom + 10],
+    [0.88, bottom + 10],
+    [0.9, 0],
+    [0.91, top - 12],
+    [0.93, top - 1],
+  ];
+  for (const [part, line] of [outside, inside].entries())
+    loft(
+      shape,
+      line.length,
+      48,
+      (j, a) => [
+        (wide / 2) * line[j][0] * round(Math.cos(a), 0.36),
+        -line[j][1],
+        (deep / 2) * line[j][0] * round(Math.sin(a), 0.36),
+      ],
+      part,
+      // Under the flap nobody drew any canvas, so what shows below it carries on up.
+      (_, __, [x, y, z]) => {
+        const front = z > deep * 0.4 && x < wide * 0.46;
+        return inArt([x, Math.min(-y, front ? bottom + 12 : top - 8), z]);
+      },
+    );
+
+  // The flap, laid out flat: across, along from its hinge at the back, and thickness.
+  const rows = 30,
+    across = 14;
+  // Round at the bottom, with a tab to close it.
+  const drop = (x: number) => 54 * (0.36 + 0.64 * Math.sqrt(1 - (0.93 * x) ** 2)) + (Math.abs(x + 0.07) < 0.1 ? 14 : 0);
+  loft(
+    shape,
+    rows + 2,
+    2 * across + 2,
     (j, a) => {
-      const x = w * line[j][1] * round(Math.cos(a)),
-        y = h * line[j][1] * round(Math.sin(a));
-      // It hangs a little crooked in the drawing.
-      return [cx + x - 0.12 * y, cy - y + 0.12 * x, 100 + line[j][0]];
+      const i = Math.round((a / (2 * Math.PI)) * (2 * across + 2)),
+        over = i <= across,
+        x = over ? 1 - (2 * i) / across : -1 + (2 * (i - across - 1)) / across;
+      const t = Math.min(1, j / rows),
+        along = t < 0.5 ? (t / 0.5) * FLAP.fold : FLAP.fold + ((t - 0.5) / 0.5) * drop(x);
+      return [(wide / 2 + 3) * x, along, j > rows ? 1.6 : over ? 3 : 0.4];
     },
-    0,
-    (j, _, p) => {
-      const k = 0.94 - Math.max(0, 17 - line[j][0]) * 0.008;
-      return [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k];
+    (_, a) => (Math.round((a / (2 * Math.PI)) * (2 * across + 2)) <= across ? 2 : 3),
+    (_, __, [x, along, z]) => {
+      const down = along - FLAP.fold;
+      return inArt([x, top - 1 - (z < 1 ? 0 : Math.max(0, down)), deep / 2 + 2]);
     },
   );
+  // Two folded notes, for when it opens.
+  for (const [x, z, w, tip] of [
+    [-9, -4, 21, 0.12],
+    [10, 5, 19, -0.16],
+  ])
+    loft(
+      shape,
+      5,
+      4,
+      (j, a) => {
+        const side = Math.round(a / (Math.PI / 2)),
+          v = [top - 6, top - 6, top - 24, top - 46, top - 46][j],
+          u = (side === 0 || side === 3 ? w : -w) * (j % 4 ? 1 : 0.98);
+        return [x + u + tip * (v - top), -v + tip * u, z + (j % 4 ? (side < 2 ? 0.9 : -0.9) : 0)];
+      },
+      5,
+    );
+  // The end of the strap, laid out flat: the shader ties it to the rest, which is painted on him.
+  loft(
+    shape,
+    11,
+    4,
+    (j, a) => {
+      const side = Math.round(a / (Math.PI / 2));
+      return [side === 0 || side === 3 ? 9 : -9, -4 * j, side < 2 ? 1.5 : -1.5];
+    },
+    6,
+  );
+  return shape;
 }
+/** How far along the flap turns down over the front, and how tightly. */
+export const FLAP = { fold: 52, bend: 14 };
 export const solids = {
   head,
   hat,
