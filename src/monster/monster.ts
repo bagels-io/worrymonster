@@ -1100,7 +1100,8 @@ export function makeMonster(scene: T.Scene) {
       return [(a * front + c * shared.facing.value.y) / 670, b / 670];
     };
     stance.nose = place(512, 470, 150);
-    stance.horns = [place(341, 274, 20), place(712, 290, 20)];
+    // A little inside the tips, so a flame wraps round them.
+    stance.horns = [place(360, 284, 0), place(698, 294, 0)];
     stance.ears = [place(262, 440, 10), place(766, 440, 10)];
     stance.mouth = [
       ((2 + head.move.value.x + mx) * front + mz * shared.facing.value.y) / 670,

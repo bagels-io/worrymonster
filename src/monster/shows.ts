@@ -1,6 +1,6 @@
 // The shows: dragon breath, a disco, a visiting ghost and so on. main.ts starts one, then calls
 // frame() on every frame with where he is; it draws into fx and says how he should move.
-import type { Fx, Kind, Look, RGB, Sprite } from "./fx";
+import type { Fx, RGB, Sprite } from "./fx";
 import { fireColor } from "./fx";
 import type { Gesture, Prop } from "./idle";
 import type { Show } from "./magic";
@@ -109,6 +109,37 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
     fn();
   };
 
+  // Each candle flame lags behind whatever carries it, as real ones do: they trail when he moves, spring
+  // back when he stops, and stretch when he drops.
+  type Wick = { t: number; x: number; y: number; vx: number; vy: number; bend: number; push: number };
+  const wicks = new Map<string, Wick>();
+  function follow(key: string, { x, y }: Point, { t, dt, size }: Stage, gust = 0) {
+    let wick = wicks.get(key);
+    if (!wick || Math.abs(t - wick.t) > 0.25) wicks.set(key, (wick = { t, x, y, vx: 0, vy: 0, bend: 0, push: 0 }));
+    if (dt > 0 && t > wick.t) {
+      const keep = Math.exp(-dt * 14),
+        limit = (v: number) => Math.min(3, Math.max(-3, v));
+      wick.vx = wick.vx * keep + limit((x - wick.x) / dt / size) * (1 - keep);
+      wick.vy = wick.vy * keep + limit((y - wick.y) / dt / size) * (1 - keep);
+      const to = Math.min(0.9, Math.max(-0.9, -1.1 * wick.vx + gust));
+      // Small steps keep the spring steady at low frame rates.
+      for (let left = dt; left > 0; left -= 0.016) {
+        const h = Math.min(0.016, left);
+        wick.push += ((to - wick.bend) * 190 - wick.push * 13) * h;
+        wick.bend += wick.push * h;
+      }
+      Object.assign(wick, { t, x, y });
+    }
+    return wick;
+  }
+  /** How strongly a flame burns from moment to moment: restless, with a gutter now and then. */
+  function flicker(t: number, seed: number) {
+    const s = seed * 17.3,
+      restless = Math.sin(t * 7.3 + s) * 0.5 + Math.sin(t * 12.7 + s * 2.1) * 0.3 + Math.sin(t * 23.1 + s * 3.7) * 0.2,
+      gutter = Math.max(0, Math.sin(t * 1.9 + s) * Math.sin(t * 3.1 + s * 1.7) - 0.55) / 0.45;
+    return 1 + 0.13 * restless - 0.34 * gutter;
+  }
+
   const ember = (x: number, y: number, vx: number, vy: number, s: number, life = 1.2, color = fireColor) =>
     fx.add({
       kind: "glow",
@@ -182,7 +213,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
       smoke(mouth.x + dx * far, mouth.y + dy * far, size * 0.2, dx * size * 0.2, 0.2);
     });
     const long = size * 0.62 * strength * flicker;
-    fx.put("flame", mouth.x + dx * long * 0.46, mouth.y + dy * long * 0.46, size * 0.26 * strength, long, {
+    fx.put("flame", mouth.x + dx * long * 0.46, mouth.y + dy * long * 0.46, size * 0.17 * strength, long, {
       turn: -turn,
       color,
       light: 0.55,
@@ -783,9 +814,23 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
       if (note && u > 0.5) {
         const k = smooth((u - 0.5) / 0.3),
           s = noteSize * k;
-        fx.put("flame", note.x, note.y + s * 0.5, s * 1.5, s * 2.5, { color: fireColor, light: 0.7, seed: 0.2 });
-        fx.put("flame", note.x + s * 0.2, note.y + s * 0.35, s, s * 1.7, { color: fireColor, light: 0.7, seed: 0.7 });
-        fx.put("glow", note.x, note.y, s * 5, s * 5, { color: fireColor, alpha: 0.5 * k, light: 1 });
+        // Three tongues of different heights, each flickering in its own time.
+        for (const [i, [dx, w, h]] of (
+          [
+            [-0.34, 0.8, 1.4],
+            [0.36, 0.75, 1.7],
+            [0.02, 1.15, 2.4],
+          ] as const
+        ).entries()) {
+          const tall = s * h * flicker(t, i + 3);
+          fx.put("flame", note.x + dx * s, note.y - s * 0.35 + tall * 0.5, s * w, tall, {
+            color: fireColor,
+            light: 0.45,
+            seed: 0.2 + i * 0.29,
+            bend: -dx * 0.25,
+          });
+        }
+        fx.put("halo", note.x, note.y + s * 0.4, s * 5.5, s * 5.5, { color: fireColor, alpha: 0.5 * k, light: 1 });
         fx.light(note.x, note.y, size * 1.2, fireColor, 0.6 * k);
         each("note", 60 * k, dt, () =>
           ember(note.x + between(-0.4, 0.4) * s, note.y, between(-40, 40), between(20, 130), size * 0.028, 0.9),
@@ -905,21 +950,18 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         const k = smooth(burning / 0.35) * (burning > 5.7 ? 1 - smooth((burning - 5.7) / 0.12) : 1);
         const gust = pulse(burning - 5.35, 0.7);
         horns.forEach((horn, i) => {
-          const s = size * 0.17 * k * (1 + 0.07 * Math.sin(t * 11 + i * 2));
-          candle(horn, s, (i ? -1 : 1) * 0.1 * Math.sin(t * 2.3 + i) + (i ? -0.75 : 0.75) * gust, i);
-          fx.light(
-            horn.x,
-            horn.y + s * 0.4,
-            size * 0.75,
-            fireColor,
-            0.36 * k * (0.88 + 0.12 * Math.sin(t * 17 + i * 4)),
-          );
+          // They catch with a flare, then settle.
+          const flare = 1 + 0.55 * pulse(burning - 0.12, 0.6);
+          candle(`horn${i}`, stage, horn, size * 0.17 * k * flare, i, (i ? -1.1 : 1.1) * gust);
         });
         if (burning > 5.7 && !puffed) {
           puffed = true;
           synth.blow();
-          for (const horn of horns)
+          for (const horn of horns) {
             for (let i = 0; i < 4; i++) smoke(horn.x, horn.y + i * size * 0.02, size * 0.11, 0, 0.3);
+            for (let i = 0; i < 7; i++)
+              ember(horn.x, horn.y, size * between(-0.25, 0.25), size * between(0.05, 0.4), size * 0.02, 0.9);
+          }
         }
         if (!cue.act && burning > 3.9) cue.act = { name: "snuff", t: burning - 3.9 };
       }
@@ -949,8 +991,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         if (opacity <= 0 || w <= 0) continue;
         switch (symbol) {
           case "flame":
-            candle({ x: px, y: py }, w, rotation, Math.round(px));
-            fx.light(px, py, size * 0.6, fireColor, 0.34 * opacity);
+            candle(at ?? "base", stage, { x: px, y: py }, w * opacity, at === "hornR" ? 1 : 0, rotation);
             break;
           case "fireball":
             fx.put("puff", px, py, w, w, { color: fireColor, age: 1 - opacity, light: 0.7, turn: rotation, seed: x });
@@ -981,17 +1022,38 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
     },
   };
 
-  function candle({ x, y }: Point, s: number, turn: number, seed: number) {
-    const look: Look = { color: fireColor, light: 0.6, turn: -turn, seed: (seed * 0.37) % 1, age: 1 };
-    fx.put("glow", x, y + s * 0.5, s * 3.4, s * 3.4, { color: fireColor, alpha: 0.36, light: 1 });
-    fx.put(
-      "flame" satisfies Kind,
-      x + Math.sin(turn) * s * 0.42,
-      y + Math.cos(turn) * s * 0.42,
-      s * 0.8,
-      s * 1.15,
-      look,
+  /** A live flame on a wick, s tall, with the light, halo and sparks it throws. */
+  function candle(key: string, stage: Stage, at: Point, s: number, seed: number, gust = 0) {
+    if (s < 1) return;
+    const { t, dt, size } = stage,
+      { bend, vy } = follow(key, at, stage, gust),
+      strength = flicker(t, seed),
+      // Blown over, it lies lower. Dropping stretches it, and rising squashes it.
+      tall =
+        s * 1.3 * strength * (1 - 0.35 * Math.min(1, Math.abs(bend))) * (1 - Math.max(-0.3, Math.min(0.3, vy * 0.25))),
+      wide = s * 0.74 * (0.75 + 0.25 * strength),
+      { x, y } = at,
+      lean = bend * tall * 0.3;
+    fx.put("halo", x + lean, y + tall * 0.42, s * 4.2, s * 4.2, { color: fireColor, alpha: 0.4 * strength, light: 1 });
+    fx.put("flame", x, y + tall * 0.5, wide, tall, {
+      color: fireColor,
+      light: 0.4,
+      seed: (seed * 0.37 + 0.11) % 1,
+      age: 1,
+      bend,
+    });
+    each(`spark ${key}`, 3.5 + 14 * Math.min(1, Math.abs(bend)), dt, () =>
+      ember(
+        x + lean + between(-0.12, 0.12) * s,
+        y + tall * between(0.45, 0.8),
+        size * (between(-0.06, 0.06) + bend * 0.25),
+        size * between(0.12, 0.32),
+        size * between(0.012, 0.022),
+        between(0.6, 1.3),
+      ),
     );
+    // The light it casts moves with it.
+    fx.light(x + lean, y + tall * 0.4, size * 0.75, fireColor, 0.36 * Math.min(1, s / (size * 0.12)) * strength ** 1.5);
   }
   function firefly(x: number, y: number, s: number, glow: number, behind: boolean) {
     // Painted, not just light, or it would vanish against his fur.

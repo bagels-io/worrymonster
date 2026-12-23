@@ -351,7 +351,7 @@ pet.onclick = (event) => {
   if (event.detail && stage && !reduced.matches) {
     const { x, y } = onScreen(event);
     const near = (p: Point, k: number) => Math.hypot(p.x - x, p.y - y) < Math.max(20, size * k);
-    if (stage.horns.some((horn) => near(horn, 0.085))) return shows.candles(now);
+    if (stage.horns.some((horn) => near(horn, 0.1))) return shows.candles(now);
     if (near(stage.nose, 0.055) && !shows.playing) {
       synth.boop();
       jig = -10;
