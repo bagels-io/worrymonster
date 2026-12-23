@@ -18,7 +18,7 @@ Use HTTPS for microphone access outside localhost.
 | Path                                | What                                                                                                 |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).     |
-| `src/components/`                   | The help bubble, and `start-monster.tsx`, which starts the scene in the browser.                     |
+| `src/components/`                   | The help bubble, the share menu, and `start-monster.tsx`, which starts the scene in the browser.     |
 | `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check. |
 | `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                |
 | `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                 |
@@ -30,6 +30,8 @@ Use HTTPS for microphone access outside localhost.
 | `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io runs deploy.sh on push; PM2 runs the app.                               |
 
 Before the database, the total was kept in `data/total.json`. The first request carries it over and leaves that file alone.
+
+A shared link shows `src/app/opengraph-image.jpg`, a 1200×630 picture of the sleeping scene without its buttons.
 
 ## Where it differs from the default stack
 
