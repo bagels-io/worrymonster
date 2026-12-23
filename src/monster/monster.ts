@@ -143,6 +143,10 @@ export function makeMonster(scene: T.Scene) {
 
   // What the scene needs to know about where he ended up, in body lengths.
   const stance = {
+    /** The move he is in the middle of, and how far, for the sounds that go with it. */
+    doing: { name: null as Gesture | null, t: 0 },
+    /** How many breaths he has snored out. */
+    snores: 0,
     standing: 0,
     hop: 0,
     sway: 0,
@@ -204,7 +208,11 @@ export function makeMonster(scene: T.Scene) {
     const elapsed = t - began;
     twirled ||= action === "twirl" && elapsed > 3;
     const yawnAge = sleepYawn(sleep && !still, t);
-    const g = yawnAge !== null ? gesture("yawn", yawnAge) : act ? gesture(act.name, act.t) : gesture(action, elapsed);
+    const doing = stance.doing;
+    if (yawnAge !== null) Object.assign(doing, { name: "yawn", t: yawnAge });
+    else if (act) Object.assign(doing, act);
+    else Object.assign(doing, { name: action && elapsed <= lasts(action) ? action : null, t: elapsed });
+    const g = gesture(doing.name, doing.t);
 
     // ---------------------------------------------------------------- a twirl
     // Turns come from the routine. If something else comes up half way, he
@@ -299,6 +307,7 @@ export function makeMonster(scene: T.Scene) {
       squash -= 0.012 - 0.012 * breath * calm;
       smile = 0.5;
       const snore = calm * (1 - g.yawn) * smooth(cycle, 0.45, 0.6) * (1 - smooth(cycle, 0.8, 0.95));
+      once("snore", snore > 0, () => stance.snores++);
       ooh = 0.2 * snore;
       puffL = puffR = 0.2 * snore;
       wind = 0.35 + g.wind;

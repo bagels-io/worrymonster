@@ -481,12 +481,14 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
           burstOfPaper((-dir * W) / 2, base + size * 0.1, dir, Math.min(size * 1.15, W));
         });
       once("tune", age > 0.15, () => synth.fanfare());
+      once("horn", age > 1.5, () => synth.horn());
       once("balloons", true, () => {
         for (let i = 0; i < 11; i++)
           balloon((((i * 0.618) % 1) - 0.5) * W * 0.92, -H / 2 - size * 0.2, size * between(0.24, 0.33), i * 0.4);
       });
     },
     bubbles({ dt, W, H, size }, age) {
+      for (const at of [0.2, 2.6]) once("bubbling" + at, age > at, () => synth.bubbles());
       each("bubbles", age < 6 ? 7 : 0, dt, () => {
         const s = size * between(0.08, 0.25) * (rand() < 0.2 ? 1.35 : 1);
         bubble(between(-0.5, 0.5) * W, -H * 0.42, s, between(-14, 14), H * between(0.12, 0.2), 0, rand() < 0.45);
@@ -518,7 +520,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
           behind: rand() < 0.6,
         });
       });
-      once("chimes", age > 0.1, () => synth.chimes([392, 440, 494, 587, 659, 784, 880, 1175], 0.2));
+      once("chimes", age > 0.1, () => synth.harp());
     },
     yay({ t, W, H, size, base }, age, k) {
       fx.dim(1 - 0.4 * k, 1 - 0.38 * k, 1 - 0.2 * k);
@@ -612,7 +614,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
     },
     snow({ dt, W, H, size }, age, k) {
       fx.dim(1 - 0.16 * k, 1 - 0.1 * k, 1 + 0.05 * k);
-      once("chimes", true, () => synth.chimes([659, 784, 988, 1319, 1175, 988], 0.17));
+      once("chimes", true, () => synth.sleigh());
       each("flakes", age < 8.5 ? 26 : 0, dt, () => {
         const near = rand(),
           big = rand() < 0.4;
@@ -662,7 +664,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
     night({ t, W, H, size, base }, age, k) {
       fx.dim(1 - 0.56 * k, 1 - 0.52 * k, 1 - 0.28 * k);
       fx.light(0, base + size * 0.5, size * 1.2, [0.6, 0.62, 0.95], 0.4 * k);
-      once("chimes", age > 0.3, () => synth.chimes([784, 659, 523, 587, 523, 392], 0.34));
+      once("chimes", age > 0.3, () => synth.musicbox());
       for (let i = 0; i < 54; i++) {
         const x = (((i * 0.618) % 1) - 0.5) * W,
           y = base + size * 0.45 + ((i * 0.414) % 1) * (H * 0.5 - base - size * 0.45);
@@ -741,13 +743,13 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
           speed = size * between(0.5, 1.5);
         bubble(at.x, at.y, size * between(0.05, 0.17), Math.sin(a) * speed, Math.cos(a) * speed, i * 0.03);
       }
-      synth.pop();
+      synth.bubbles();
     },
     /** Light the flames on his horns, or blow them out if they are lit. */
     /** Something flies out of the toy box: never the same thing twice running. */
     toybox(at: Point, size: number, time: number) {
       const what = toys[(turn += 1) % toys.length];
-      synth.boing();
+      synth.toybox();
       if (what === "fireflies") return this.fireflies(time, at);
       if (what === "paper") burstOfPaper(at.x, at.y, 0.45, size * 0.8, 50);
       for (let i = 0; i < (what === "bubbles" ? 18 : 0); i++)
@@ -756,25 +758,25 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         balloon(at.x + between(-0.2, 0.25) * size, at.y, size * between(0.16, 0.22), i * 0.16);
     },
     squeeze(at: Point, size: number) {
-      synth.boop();
+      synth.squeak();
       hearts(at.x, at.y, size * 0.07, 9);
     },
     candles(time: number) {
       const lit = time - candles < 7;
       candles = lit ? Math.min(candles, time - 5.2) : time;
       puffed = false;
-      if (!lit) synth.puff();
+      if (!lit) synth.ignite();
     },
     fireflies(time: number, from: Point) {
       fireflies = time;
       flyFrom = from;
-      synth.chimes([988, 1319, 1175], 0.13);
+      synth.shimmer();
     },
     /** A spicy worry: the note burns, his ears steam, then out it comes. u is seconds since feeding. */
     spicy(stage: Stage, u: number, note: Point | null, noteSize: number, turned: number) {
       const { t, dt, size, mouth, ears } = stage;
       once("catch", u > 0.5, () => {
-        synth.puff();
+        synth.ignite();
         synth.crackle(0.9);
       });
       once("kettle", u > 2, () => synth.kettle(1.6));
@@ -876,16 +878,9 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
       if (solo && !cue.act) {
         const at = t - solo.began;
         cue.act = { name: solo.name, t: at };
-        if (solo.name === "hiccup")
-          for (const [i, hic] of [0.5, 1.35].entries())
-            once("hic" + i, at > hic, () => {
-              synth.boing();
-              synth.puff();
-            });
         // A tickled nose: there is no knowing what comes out.
         if (solo.name === "sneeze")
           once("achoo", at > 1.24, () => {
-            synth.puff();
             if (spray < 0.34) {
               synth.crackle(0.5);
               for (let i = 0; i < 26; i++) {
@@ -922,7 +917,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         });
         if (burning > 5.7 && !puffed) {
           puffed = true;
-          synth.puff();
+          synth.blow();
           for (const horn of horns)
             for (let i = 0; i < 4; i++) smoke(horn.x, horn.y + i * size * 0.02, size * 0.11, 0, 0.3);
         }

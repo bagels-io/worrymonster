@@ -2,14 +2,17 @@
 // It takes over the markup in src/app/page.tsx, so it only ever runs in the browser.
 import * as T from "three";
 import { makeBackdrop } from "./backdrop";
+import { cueClock } from "./cues";
 import { danger } from "./danger";
 import { fitInput } from "./fit";
+import { makeFoley } from "./foley";
 import { makeFx } from "./fx";
 import type { Prop } from "./idle";
 import { lightRoom, setMood } from "./light";
 import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
 import { makeMonster, type State } from "./monster";
 import { approach, babble, clamp, mouthTrack, smooth, type Track } from "./motion";
+import { levels, makeMusic } from "./music";
 import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
 import { makePipeline, grades } from "./pipeline";
@@ -35,7 +38,7 @@ import { makeSynth } from "./synth";
 import { setupVoice } from "./voice";
 
 type Bonus = "visitor" | "hearts" | "notes" | null;
-const sounds = ["crumple", "gulp", "chew", "burp", "giggle", "sparkle", "music"] as const;
+const sounds = ["crumple", "gulp", "chew", "burp", "giggle", "sparkle"] as const;
 type Reply = `reply-${string}`;
 export type Sound = (typeof sounds)[number] | Reply;
 type Paper = {
@@ -113,10 +116,15 @@ const audioReady = Promise.allSettled(
     if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
   }),
 );
-const synth = makeSynth(ctx, gain);
-let music: AudioBufferSourceNode | undefined,
-  lullaby: GainNode | undefined,
-  hushed = false;
+const foley = makeFoley(ctx, gain),
+  music = makeMusic(ctx, gain),
+  synth = makeSynth(ctx, gain, foley),
+  soundsDue = cueClock();
+// None of this holds up the page: he can sleep in silence for a moment.
+audioReady
+  .then(() => music.load("sleep"))
+  .then(() => foley.load())
+  .then(() => music.load("awake"));
 // Queue the loop immediately. Some browsers suspend the context until a gesture.
 function unlockAudio() {
   if (ctx.state !== "running") ctx.resume().catch(() => {});
@@ -129,25 +137,27 @@ for (const event of ["pointerdown", "keydown", "touchend", "click"])
 unlockAudio();
 function play(name: Sound, rate = 1) {
   const buffer = buffers[name];
-  if (!buffer || (state === "safe" && name !== "music") || (name === "music" && music)) return;
-  const s = ctx.createBufferSource(),
-    vol = ctx.createGain();
+  if (!buffer || state === "safe") return;
+  const s = ctx.createBufferSource();
   s.buffer = buffer;
   s.playbackRate.value = rate;
-  if (name === "music") {
-    music = s;
-    s.loop = true;
-    vol.gain.value = 0.17;
-    lullaby = vol;
-  }
-  s.connect(vol).connect(gain);
+  s.connect(gain);
   s.start();
 }
-// The lullaby makes way for a show's own tune.
-function hush(on: boolean) {
-  if (on === hushed) return;
-  hushed = on;
-  lullaby?.gain.setTargetAtTime(on ? 0.012 : 0.17, ctx.currentTime, 0.35);
+// The sounds of whatever he is doing. Things he does by himself go on all day, so those are soft.
+let snored = 0,
+  guested = false;
+function soundOut(guest: boolean) {
+  const { name, t } = stance.doing,
+    quiet = state === "safe" || listening;
+  const { due, cut } = soundsDue(quiet ? null : name, t);
+  if (cut) foley.hush();
+  const volume = state === "sleep" ? 0.25 : cue.act ? 0.9 : 0.42;
+  for (const [, sound, loud, rate = 1] of due) foley.play(sound, loud * volume, rate * (0.97 + 0.06 * Math.random()));
+  // Every other breath is plenty.
+  if (stance.snores !== snored && (snored = stance.snores) % 2) foley.play("snore", 0.09);
+  if (guest && !guested) foley.play("flutter", 0.4);
+  guested = guest;
 }
 // Lip movement for each recorded reply, measured the first time it is used.
 const tracks: Partial<Record<Sound, Track>> = {};
@@ -271,7 +281,9 @@ function show(next: State) {
 function wake() {
   ctx.resume();
   show("idle");
-  play("music");
+  music.play("awake");
+  // The stretch and yawn he wakes up with, which are over in a second.
+  if (!reduced.matches) foley.play("yawn", 0.3, 1.6, gain);
 }
 $("#wake").onclick = wake;
 let hatTap = -10,
@@ -406,7 +418,7 @@ function scrunchUp(rest: Float32Array) {
   }
   return ball;
 }
-let events: [number, Sound][] = [],
+let events: [number, Sound | "whoosh"][] = [],
   origin = 0;
 $("#feed").onclick = () => {
   cancelVoice();
@@ -462,6 +474,7 @@ $("#feed").onclick = () => {
   show("eat");
   events = [
     [0.3, "crumple"],
+    [0.78, "whoosh"],
     [1.25, "gulp"],
     [1.4, "chew"],
     [3.7, "burp"],
@@ -745,6 +758,10 @@ function drawFrame(ms: number) {
     const [due, name] = events.shift()!;
     // Coming back to a hidden tab: don't play every missed sound at once.
     if (u - due > 0.6) continue;
+    if (name === "whoosh") {
+      foley.play(name, 0.5);
+      continue;
+    }
     play(
       name,
       name === "burp"
@@ -809,6 +826,7 @@ function drawFrame(ms: number) {
     spoken: t - spokenFrom,
     act: cue.act ?? null,
   });
+  soundOut(!!guest);
   setMood(mood);
   const { standing, hop, sway, squash, mouth } = stance;
   monster.scale.setScalar(size / 100);
@@ -891,7 +909,11 @@ function drawFrame(ms: number) {
       }
     } else burped = false;
   }
-  hush(shows.playing === "disco" || shows.playing === "party");
+  // The music makes way for a show's own tune, and for him when he talks.
+  const talking = state === "happy" && t - shownAt < 3;
+  music.volume(
+    shows.playing === "disco" || shows.playing === "party" ? levels.show : talking ? levels.talking : levels.normal,
+  );
   fx.frame(t, dt, W, H, cam.position.x, cam.position.y);
   decorate({ t, u, still, phase, guest, props: props.filter((p) => !p.at && !inFx.has(p.symbol)), mouth });
   mood = updateRoom({
@@ -979,7 +1001,7 @@ async function startApp() {
   delete app.dataset.loading;
   // Hidden, not removed: React put it there.
   loading.hidden = true;
-  play("music");
+  if (state === "sleep") music.play("sleep");
   // Fast screens (120Hz and up) gain nothing here but a warm phone.
   let drawn = 0;
   renderer.setAnimationLoop((ms) => {

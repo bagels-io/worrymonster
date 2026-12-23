@@ -43,13 +43,15 @@ The stack and the reasons for it: ~/code/switchboard/docs/STACK.md.
 
 Only the total number of worries eaten by everyone is saved, on the server through `/api/count`. Each browser also remembers its own count, which makes him grow a little between visits (never while you watch). The worries themselves never leave the browser. English speech recognition runs in the browser using vosk-browser and the bundled Vosk small English US 0.15 model (Apache 2.0). Voice input downloads the model on demand. The safety check uses a local phrase list and cannot identify every unsafe situation. The help link opens a separate website.
 
-The lullaby is queued on page load. Some browsers require interaction before audible playback. Voice replies in `src/monster/replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
+There is a lullaby while he sleeps and a livelier theme once he is awake (`src/monster/music.ts`); they and the sound effects load after the page is up. Some browsers require interaction before audible playback. Voice replies in `src/monster/replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
 
 ## Art
 
 `art/` holds the full-quality originals. The page loads smaller WebP copies from `public/img/`, so after changing an original, export it again at about quality 90.
 
 The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding, works out the lighting and lays a plain patch of fur. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`, and `art/wall.py` evens out a patch of the wall and writes `public/img/room.webp`. They need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
+
+The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music from `art/music.py`, both made with ElevenLabs. `art/loop.py` cuts a tune so that it goes round without a seam.
 
 The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back.
 
@@ -63,7 +65,9 @@ The layers only have a front. When he twirls they fade into rounded 3D shapes (`
 | `sparks.ts`            | Small floating things: Zs, dust, crumbs, hearts and confetti.                                  |
 | `fx.ts`                | Fire, smoke, bubbles, fireworks and the light they throw, drawn in one go on the GPU.          |
 | `shows.ts`             | The shows: what appears when, and his part in each.                                            |
-| `synth.ts`             | Their sounds, made in the browser, so there are no files to load.                              |
+| `synth.ts`             | Their sounds: recordings, or something made on the spot until those have loaded.               |
+| `cues.ts`              | Which sound goes with which moment of each of his moves.                                       |
+| `foley.ts`, `music.ts` | Load and play the recorded effects and the two pieces of music.                                |
 | `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                         |
 | `seasons.ts`           | What is going on outside the windows at those times.                                           |
 
