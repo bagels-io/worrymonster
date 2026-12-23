@@ -351,7 +351,7 @@ pet.onclick = (event) => {
   if (event.detail && stage && !reduced.matches) {
     const { x, y } = onScreen(event);
     const near = (p: Point, k: number) => Math.hypot(p.x - x, p.y - y) < Math.max(20, size * k);
-    if (stage.horns.some((horn) => near(horn, 0.085))) return shows.candles(now);
+    if (stage.horns.some((horn) => near(horn, 0.1))) return shows.candles(now);
     if (near(stage.nose, 0.055) && !shows.playing) {
       synth.boop();
       jig = -10;
@@ -826,6 +826,7 @@ function drawFrame(ms: number) {
       ? Math.min(H * 0.76, H * 0.91 - 188)
       : Math.min(H * 0.795, H - 180);
   const target =
+    0.9 *
     Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) *
     (1 + 0.03 * Math.min(grown, 10));
   const settle = still || !size ? 1e3 : 7.5;

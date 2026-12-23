@@ -27,3 +27,6 @@ npm-debug.log*
 # task cards and Claude sessions
 /.claude/worktrees/
 voice-test.mjs
+
+# Python, in art/
+__pycache__/
