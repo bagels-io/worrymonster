@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { preload } from "react-dom";
 import { Help } from "@/components/help";
+import { Hints } from "@/components/hints";
 import { Logo } from "@/components/logo";
 import { Share } from "@/components/share";
 import { StartMonster } from "@/components/start-monster";
@@ -77,10 +78,11 @@ export default function Home() {
         </span>
         {/* The string and the flags on it, whose pictures are part of the drawing (art/flags.mjs). */}
         <div id="flags">
-          <svg viewBox="0 0 186 24" aria-hidden="true">
-            <path fill="none" stroke="#e7d3ac" strokeWidth="2.5" d="M0-2Q93 24 186-2" />
+          <svg viewBox="0 0 242 24" preserveAspectRatio="none" aria-hidden="true">
+            <path fill="none" stroke="#e7d3ac" strokeWidth="2.5" d="M0-2Q121 24 242-2" />
           </svg>
           <Help />
+          <Hints />
           <button id="sound" aria-label="Mute sound" />
           <Share />
         </div>

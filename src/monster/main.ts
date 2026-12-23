@@ -468,10 +468,14 @@ function drawScrap(scrap: HTMLElement, lead: string, text: string) {
       }
       return lines;
     };
-    const large = write(21),
-      fits = large.length <= 3,
-      lines = fits ? large : write(14);
-    lines.forEach((line, i) => c.fillText(line, 26, fits ? 37 + i * 30 : 30 + i * 18, w - 48));
+    // Each size of writing: where its first line goes, how far apart they are, and how many fit.
+    const sizes = [
+      [21, 37, 30, 3],
+      [14, 30, 18, 6],
+      [11, 26, 14, 8],
+    ] as const;
+    const [size, top, step] = sizes.find(([size, , , most]) => write(size).length <= most) ?? sizes[2];
+    write(size).forEach((line, i) => c.fillText(line, 26, top + i * step, w - 48));
   });
 }
 // The shape of the crumpled note: flat facets, cut across by a few deep creases.
@@ -857,7 +861,7 @@ function drawFrame(ms: number) {
     ? H * 0.79
     : state === "safe"
       ? Math.min(H * 0.76, H * 0.91 - 188)
-      : Math.min(H * 0.795, H - 210);
+      : Math.min(H * 0.795, H - 180);
   const target =
     0.9 *
     Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) *
@@ -1108,31 +1112,40 @@ more.onclick = () => {
 };
 for (const link of shareMenu.querySelectorAll("a")) link.onclick = () => shareMenu.hidePopover();
 
-const help = $("#help"),
-  wrap = $("#helpWrap");
-let pinned = false;
-function describe(show: boolean, sticky = false) {
-  pinned = sticky;
-  if (show) shareMenu.hidePopover();
-  $("#about").hidden = !show;
-  help.setAttribute("aria-expanded", String(show));
-}
-wrap.onpointerenter = (e) => {
-  if (e.pointerType === "mouse" && !pinned) describe(true);
-};
-wrap.onpointerleave = () => {
-  if (!pinned && !help.matches(":focus-visible")) describe(false);
-};
-help.onfocus = () => {
-  if (help.matches(":focus-visible")) describe(true);
-};
-help.onblur = () => describe(false);
-help.onclick = () => describe(!pinned, !pinned);
+// The flags that explain something, in a bubble: on hover, on keyboard focus, or pinned open by a tap.
+const flags: { wrap: HTMLElement; describe: (show: boolean) => void }[] = [
+  ...document.querySelectorAll<HTMLElement>(".flagWrap"),
+].map((wrap) => {
+  const button = wrap.querySelector("button")!,
+    bubble = wrap.querySelector<HTMLElement>(".bubble")!;
+  let pinned = false;
+  const describe = (show: boolean, sticky = false) => {
+    pinned = sticky;
+    if (show) {
+      shareMenu.hidePopover();
+      for (const flag of flags) if (flag.wrap !== wrap) flag.describe(false);
+    }
+    bubble.hidden = !show;
+    button.setAttribute("aria-expanded", String(show));
+  };
+  wrap.onpointerenter = (e) => {
+    if (e.pointerType === "mouse" && !pinned) describe(true);
+  };
+  wrap.onpointerleave = () => {
+    if (!pinned && !button.matches(":focus-visible")) describe(false);
+  };
+  button.onfocus = () => {
+    if (button.matches(":focus-visible")) describe(true);
+  };
+  button.onblur = () => describe(false);
+  button.onclick = () => describe(!pinned, !pinned);
+  return { wrap, describe };
+});
 document.addEventListener("pointerdown", (e) => {
-  if (!wrap.contains(e.target as Node)) describe(false);
+  for (const { wrap, describe } of flags) if (!wrap.contains(e.target as Node)) describe(false);
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") describe(false);
+  if (e.key === "Escape") for (const { describe } of flags) describe(false);
 });
 // An old secret, for anyone at a keyboard.
 const secret = secretKeys();

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { RealisticMonster } from "@/components/realistic-monster";
+import { RealisticMonster } from "./realistic-monster";
 
 export const metadata: Metadata = {
   title: "Realistic mockup · Worry Monster",
@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-// A mockup for task card 711: the same visit with a realistic monster. His pictures come from art/unreal/.
+// A mockup for task card 711: the same visit with a realistic monster. Not on the site: the README says how to bring it back.
 export default function Unreal() {
   return <RealisticMonster />;
 }

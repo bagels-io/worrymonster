@@ -70,37 +70,50 @@
       padding: var(--header-top) 4vw;
       align-items: center;
     }
-    /* Three flags on a string, hung from the top corner. Each is one picture out of --flags. */
+    /* Four flags on a string, hung from the top corner. Each is one picture out of --flags. */
     #flags {
       position: absolute;
       top: 0;
       right: 0;
       z-index: 4;
-      width: 186px;
-      padding: 0 12px;
+      --flag: 50px;
+      --gap: 6px;
+      --edge: 12px;
+      width: calc(4 * var(--flag) + 3 * var(--gap) + 2 * var(--edge));
+      padding: 0 var(--edge);
       box-sizing: border-box;
       display: flex;
       justify-content: space-between;
+    }
+    /* Smaller on a phone, to leave room for the count. */
+    @media (max-width: 420px) {
+      #flags {
+        --flag: 12.2vw;
+        --gap: 3px;
+        --edge: 8px;
+      }
     }
     #flags > svg {
       position: absolute;
       inset: 0 0 auto;
       width: 100%;
+      height: 24px;
       overflow: visible;
       filter: drop-shadow(0 2px 2px #0d071a77);
     }
     #help,
+    #hints,
     #sound,
     #share {
       --hang: 0deg;
       display: block;
       position: relative;
-      width: 50px;
-      height: 66px;
+      width: var(--flag);
+      height: calc(1.32 * var(--flag));
       padding: 0;
       margin-top: 3px;
       border-radius: 6px 6px 25px 25px;
-      background: var(--flags) 0 0 / 400% 100%;
+      background: var(--flags) 0 0 / 500% 100%;
       box-shadow: none;
       filter: drop-shadow(0 4px 4px #0d071a77);
       transform-origin: 50% 3px;
@@ -109,16 +122,22 @@
     #help {
       --hang: 5deg;
     }
-    #sound {
+    #hints {
+      --hang: 2deg;
       margin-top: 7px;
-      background-position-x: calc(100% / 3);
+      background-position-x: 100%;
+    }
+    #sound {
+      --hang: -2deg;
+      margin-top: 7px;
+      background-position-x: 25%;
     }
     #sound[data-muted] {
-      background-position-x: calc(200% / 3);
+      background-position-x: 50%;
     }
     #share {
       --hang: -5deg;
-      background-position-x: 100%;
+      background-position-x: 75%;
     }
     h1 {
       position: absolute;
@@ -285,8 +304,17 @@
     }
     /* A scrap of lined paper. main.ts draws the sheet he picks up in the same shape and place. */
     #note {
-      width: min(100%, 340px);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      width: min(100%, 430px);
       margin: 0 auto;
+    }
+    #note > :is(#scrap, #tools) {
+      grid-row: 1;
+    }
+    #note .hint {
+      grid-column: 1 / -1;
     }
     #scrap {
       display: block;
@@ -344,6 +372,12 @@
     #lead {
       display: block;
     }
+    /* Keeps the opening words on one line. */
+    @media (max-width: 350px) {
+      #scrap {
+        font-size: 19px;
+      }
+    }
     textarea {
       display: block;
       resize: none;
@@ -365,12 +399,14 @@
     #tools {
       position: relative;
       display: flex;
-      justify-content: center;
-      gap: 12px;
-      margin-top: -14px;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      /* Just over the edge of the paper. */
+      margin-left: -10px;
     }
     #feed {
-      width: 121px;
+      width: 100px;
       font-size: 18px;
       padding: 0;
       height: 46px;
@@ -427,9 +463,6 @@
         visibility: hidden;
       }
       #mic {
-        position: absolute;
-        right: 22px;
-        bottom: 34px;
         background: #ff9d9d;
         box-shadow: 0 3px #c96f76;
       }
@@ -449,7 +482,7 @@
       align-items: center;
       justify-content: space-between;
       height: 42px;
-      margin: 3px 60px 0 0;
+      margin-top: 3px;
       /* Clear of the lines on the paper. */
       background: #fffaed;
     }
@@ -459,8 +492,10 @@
       border-radius: 4px;
       background: #805499;
     }
-    #status:not(:empty) {
+    #status {
       position: absolute;
+    }
+    #status:not(:empty) {
       left: 50%;
       bottom: calc(100% + 8px);
       translate: -50%;
@@ -683,11 +718,11 @@
         scale: 1.04;
       }
       #flags > button,
-      #help {
+      .flagWrap > button {
         transition: rotate 0.3s cubic-bezier(0.3, 1.9, 0.5, 1);
       }
       #flags > button:hover,
-      #help:hover {
+      .flagWrap > button:hover {
         scale: 1;
         rotate: calc(var(--hang) + 7deg);
       }
@@ -701,14 +736,11 @@
         animation: mic-pulse 1.5s ease-out infinite;
       }
     }
-    #helpWrap {
-      position: relative;
-      z-index: 1;
-    }
-    #about {
+    .bubble {
       position: absolute;
-      top: calc(100% + 11px);
-      right: -112px;
+      z-index: 1;
+      top: calc(1.32 * var(--flag) + 14px);
+      right: var(--edge);
       box-sizing: border-box;
       width: min(295px, 92vw);
       padding: 16px 18px;
@@ -719,16 +751,28 @@
       font: 700 16px/1.45 var(--font-nunito);
       box-shadow: 0 6px 26px #15092377;
     }
-    #about:before {
+    #about {
+      --from-right: 3;
+    }
+    #clues {
+      --from-right: 2;
+    }
+    #clues > b {
+      display: block;
+      margin-bottom: 5px;
+      color: #805499;
+    }
+    .bubble:before {
       content: "";
       position: absolute;
-      right: 128px;
+      /* Under the middle of its flag, counting flags from the right. */
+      right: calc(var(--from-right) * (var(--flag) + var(--gap)) + var(--flag) / 2 - 9px);
       top: -8px;
       border: 9px solid transparent;
       border-top: none;
       border-bottom-color: #fff9e9;
     }
-    #about:after {
+    .bubble:after {
       content: "";
       position: absolute;
       inset: -12px 0 auto;
@@ -792,15 +836,18 @@
         font-size: 12px;
         gap: 6px;
       }
+      #badge svg {
+        width: 44px;
+      }
     }
-    #about > div {
+    .bubble > div {
       display: flex;
       gap: 10px;
       align-items: center;
       font-size: 15px;
       padding: 5px 0;
     }
-    #about svg {
+    .bubble svg {
       width: 21px;
       flex: none;
       fill: none;
