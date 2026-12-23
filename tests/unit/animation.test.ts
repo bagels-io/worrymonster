@@ -2,7 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { limb, type Pose, reachFor } from "@/monster/arm";
 import { acts, chooseIdle, footfall, gesture, gestures, lasts, sleepYawnClock } from "@/monster/idle";
-import { bursts, chewPhase, flight, fumble, fumbleTime, meals, shuffleBag, tickles } from "@/monster/surprises";
+import {
+  bursts,
+  chewPhase,
+  flight,
+  fumble,
+  fumbleTime,
+  meals,
+  shuffleBag,
+  throwTime,
+  tickles,
+  toJar,
+  toss,
+} from "@/monster/surprises";
 
 test("no adjacent repeats and all variants per round", () => {
   for (const choices of [meals, bursts, tickles]) {
@@ -26,6 +38,27 @@ test("every flight lands at the mouth and five chews finish by the pause", () =>
     for (const side of [-1, 1]) for (const t of [0, 1]) assert.ok(Math.hypot(...flight(meal, t, side)) < 1e-8);
     assert.equal(chewPhase(meal, 1.4), 0);
     assert.equal(chewPhase(meal, 3.2), 5);
+  }
+});
+test("a thrown worry hangs in the air, then drops", () => {
+  const { start, end } = throwTime,
+    at = (k: number) => toss(start + k * (end - start));
+  assert.ok(Math.abs(toss(0)) < 1e-9 && Math.abs(toss(9) - 1) < 1e-9);
+  for (let k = 0; k < 1; k += 0.01) assert.ok(at(k + 0.01) >= at(k));
+  const hang = at(0.6) - at(0.4),
+    drop = at(1) - at(0.8);
+  assert.ok(drop > hang * 8, `${drop} ${hang}`);
+});
+test("what is left of a worry comes down into the jar from above, on screen", () => {
+  const jar = { x: 42, y: 40 };
+  for (const mouth of [
+    { x: 195, y: 420 },
+    { x: 720, y: 500 },
+  ]) {
+    assert.deepEqual(toJar(0, mouth, jar), mouth);
+    assert.deepEqual(toJar(1, mouth, jar), jar);
+    const path = Array.from({ length: 101 }, (_, i) => toJar(i / 100, mouth, jar).y);
+    assert.ok(Math.min(...path) > 5 && Math.min(...path) < jar.y - 5, String(Math.min(...path)));
   }
 });
 test("a knocked hat or bag stays askew until the paw arrives, then settles", () => {

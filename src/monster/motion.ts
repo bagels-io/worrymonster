@@ -106,6 +106,22 @@ export function speech(track: Track | null, t: number) {
   const f = (t + 0.045) * RATE;
   return { jaw: sample(track.jaw, f), hiss: sample(track.hiss, f) };
 }
+// When each word is said, in seconds from the start: words get a share of the time he is making a sound
+// by their length, so his pauses fall between them.
+export function wordTimes(words: string[], { jaw }: Track): number[] {
+  const letters = words.map((word) => word.replace(/[^\p{L}\p{N}]/gu, "").length || 1),
+    all = letters.reduce((a, b) => a + b, 0),
+    voiced = jaw.reduce((n, v) => n + (v > 0 ? 1 : 0), 0);
+  let frame = 0,
+    heard = 0,
+    before = 0;
+  return letters.map((count) => {
+    const due = (before / all) * voiced;
+    before += count;
+    while (frame < jaw.length - 1 && (jaw[frame] <= 0 || heard < due)) if (jaw[frame++] > 0) heard++;
+    return frame / RATE;
+  });
+}
 // Stand-in when a recording has not loaded: soft syllables, a few per second.
 export function babble(duration: number): Track {
   const n = Math.ceil(duration * RATE),

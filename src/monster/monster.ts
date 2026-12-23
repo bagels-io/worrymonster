@@ -22,6 +22,8 @@ export type Moment = {
   jig: number;
   phase: number;
   guest: Guest | null;
+  /** How far the worry is on its way to his mouth. */
+  thrown: number;
   trackX: number;
   trackY: number;
   tickle: Tickle | undefined;
@@ -516,7 +518,7 @@ export function makeMonster(scene: T.Scene) {
         gulped = u >= 1.36;
       if (!gulped) {
         follow = 1.25;
-        attend(trackX * 3.2, mix(0.95, 0.12, smooth(u, 0.7, 1.3)) - trackY * 2.6, notice);
+        attend(trackX * 3.2, mix(0.95, 0.12, now.thrown) - trackY * 2.6, notice);
         const reach = smooth(u, 0.4, 0.85);
         browL += 0.9 * notice;
         browR += 0.9 * notice;
