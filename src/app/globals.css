@@ -223,6 +223,20 @@
       border-bottom-color: #fff9e9;
       border-top: none;
     }
+    /* What he says as he wakes, laid over the rug so that nothing moves when it goes. */
+    #hello {
+      position: absolute;
+      z-index: 1;
+      bottom: calc(100% + 2px);
+      left: 50%;
+      translate: -50% 0;
+      box-sizing: border-box;
+      width: max-content;
+      max-width: min(100%, 320px);
+      margin: 0;
+      padding: 10px 18px;
+      pointer-events: none;
+    }
     #safe > div {
       display: flex;
       gap: 10px;
@@ -648,7 +662,8 @@
         }
       }
 
-      #letter {
+      #letter,
+      #hello {
         animation: pop 0.35s ease-out;
         transform-origin: 50% 0;
       }

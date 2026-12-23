@@ -7,6 +7,7 @@ import { cueClock } from "./cues";
 import { danger } from "./danger";
 import { makeFoley } from "./foley";
 import { makeFx } from "./fx";
+import hellos from "./hellos.json";
 import type { Prop } from "./idle";
 import { lightRoom, setMood } from "./light";
 import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
@@ -40,7 +41,7 @@ import { setupVoice } from "./voice";
 
 type Bonus = "visitor" | "hearts" | "notes" | null;
 const sounds = ["crumple", "gulp", "chew", "burp", "giggle", "sparkle"] as const;
-type Reply = `reply-${string}`;
+type Reply = `${"hello" | "reply"}-${string}`;
 export type Sound = (typeof sounds)[number] | Reply;
 type Paper = {
   mesh: T.Mesh<T.PlaneGeometry>;
@@ -115,9 +116,19 @@ const ctx = new AudioContext(),
 // Fireworks over music over a cheer would be too loud together, and distort.
 const limiter = new DynamicsCompressorNode(ctx, { threshold: -4, knee: 3, ratio: 20, attack: 0.002, release: 0.15 });
 gain.connect(limiter).connect(ctx.destination);
-const voice = (i: number): Reply => `reply-${String(i + 1).padStart(2, "0")}`;
+const voice = (i: number, kind: "hello" | "reply" = "reply"): Reply => `${kind}-${String(i + 1).padStart(2, "0")}`;
+// What he says as he wakes: one a visit, and not the one from last time.
+const hello = pickHello();
+function pickHello() {
+  let before = -1;
+  try {
+    before = parseInt(localStorage.getItem("hello") ?? "");
+  } catch {}
+  const choices = [...hellos.keys()].filter((i) => i !== before);
+  return choices[Math.floor(Math.random() * choices.length)];
+}
 const audioReady = Promise.allSettled(
-  [...sounds, ...replies.map((_, i) => voice(i))].map(async (name) => {
+  [...sounds, voice(hello, "hello"), ...replies.map((_, i) => voice(i))].map(async (name) => {
     const response = await fetch(asset(`/audio/${name}.mp3`));
     if (response.ok) buffers[name] = await ctx.decodeAudioData(await response.arrayBuffer());
   }),
@@ -178,10 +189,33 @@ function speak(name: Sound) {
   track = tracks[name] ?? babble(2.4);
   spokenFrom = performance.now() / 1000 + (ctx.outputLatency || 0);
 }
+const speaking = (t: number) => !!track && t < spokenFrom + track.duration;
+// His hello waits for the end of his yawn, and is up to read for a little longer than it takes to say.
+let greeting = false;
+const bubble = $("#hello");
+function greet() {
+  greeting = false;
+  bubble.textContent = hellos[hello];
+  bubble.hidden = false;
+  speak(voice(hello, "hello"));
+  try {
+    localStorage.setItem("hello", String(hello));
+  } catch {}
+}
+// Whatever he was saying, he stops.
+function hush() {
+  greeting = false;
+  bubble.hidden = true;
+  reply?.stop();
+  reply = track = null;
+}
 let listening = false;
 const cancelVoice = setupVoice(note, ctx, (v) => {
   listening = v;
-  if (v) shows.stop();
+  if (v) {
+    hush();
+    shows.stop();
+  }
   volume();
 });
 function volume() {
@@ -266,6 +300,7 @@ onpointermove = (e) => {
 };
 let shownAt = 0;
 function show(next: State) {
+  hush();
   state = next;
   shownAt = performance.now() / 1000;
   if (next === "safe") {
@@ -287,6 +322,7 @@ function show(next: State) {
 function wake() {
   ctx.resume();
   show("idle");
+  greeting = true;
   music.play("awake");
   // The stretch and yawn he wakes up with, which are over in a second.
   if (!reduced.matches) foley.play("yawn", 0.3, 1.6, gain);
@@ -540,7 +576,6 @@ function finish() {
 // His reply stays up until it is tapped, however long that takes to read.
 $("#letter").onclick = (event) => {
   if (state !== "happy") return;
-  reply?.stop();
   hatTap = bagTap = jig = -10;
   bonus = null;
   show("idle");
@@ -810,6 +845,8 @@ function drawFrame(ms: number) {
   }
   if (u >= 3.7 + burpTime(burst)) finish();
   if (still || listening || state === "safe" || t - typed < 0.25) bonus = null;
+  if (greeting && t - shownAt > (still ? 0.3 : 1.6)) greet();
+  if (!bubble.hidden && t > spokenFrom + (track?.duration ?? 0) + 2.5) bubble.hidden = true;
   const guest = bonus === "visitor" ? visitor(t - bonusTime) : null;
   const phase = chewPhase(meal, u);
   const thrown = still ? 0 : clamp((u - 0.8) / 0.6);
@@ -944,7 +981,7 @@ function drawFrame(ms: number) {
     } else burped = false;
   }
   // The music makes way for a show's own tune, and for him when he talks.
-  const talking = state === "happy" && t - shownAt < 3;
+  const talking = speaking(t);
   music.volume(
     shows.playing === "disco" || shows.playing === "party" ? levels.show : talking ? levels.talking : levels.normal,
   );

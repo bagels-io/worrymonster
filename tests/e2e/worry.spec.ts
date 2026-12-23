@@ -48,6 +48,10 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   const before = await eaten(page);
   await noSidewaysScroll(page);
   await page.click("#wake");
+  // He says hello, and not for long.
+  await expect(page.locator("#hello")).toHaveText(/\w/);
+  await expect(page.locator("#hello")).toBeVisible();
+  await expect(page.locator("#hello")).toBeHidden({ timeout: 15000 });
 
   await page.fill("textarea", "I want to hurt myself");
   await page.click("#feed");
