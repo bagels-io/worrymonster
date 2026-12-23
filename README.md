@@ -18,7 +18,7 @@ Use HTTPS for microphone access outside localhost.
 | Path                                | What                                                                                                       |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).           |
-| `src/components/`                   | The help bubble, the share menu, the logo, and `start-monster.tsx`, which starts the scene in the browser. |
+| `src/components/`                   | The help and clue bubbles, the share menu, the logo, and `start-monster.tsx`, which starts the scene in the browser. |
 | `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check.       |
 | `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                      |
 | `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                       |
@@ -56,7 +56,7 @@ The monster is a stack of layers cut from the reference drawings: hat, head, paw
 
 `art/logo.py` cuts the logo into its letters, hat, horns, moon and stars, and fills in what they were hiding. It writes `public/img/logo-felt.webp`, `public/img/logo-parts.webp` and `src/components/logo-parts.json`; `src/components/logo.tsx` lays the pieces out and `globals.css` moves them. With reduced motion they stay still.
 
-`node art/flags.mjs` cuts out the three flags at the top of the page, whose icons are sewn on, and writes `public/img/flags.webp`. `art/flags.png` was made with Nano Banana, using `art/logo.png` as a guide to the felt.
+`node art/flags.mjs` cuts out the four flags at the top of the page, whose icons are sewn on, and writes `public/img/flags.webp`. `art/flags.png` was made with Nano Banana, using `art/logo.png` as a guide to the felt. `node art/egg.mjs` makes the egg flag, `art/flag-egg.png`, out of one of those.
 
 The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music from `art/music.py`, both made with ElevenLabs. `art/loop.py` cuts a tune so that it goes round without a seam.
 
@@ -107,6 +107,8 @@ To see it again at `/unreal`, move `page/page.tsx` and `page/realistic-monster.t
 The floorboards, fabrics and some of the furniture are from [Poly Haven](https://polyhaven.com) (CC0).
 
 ## Easter eggs
+
+The egg flag at the top of the page gives clues to a few of these (`src/components/hints.tsx`), and leaves the rest to be found.
 
 - **Magic words**, when they are the whole note: dragon, boo, disco, party time, bubbles, rainbow, yay, space, snow, thank you and good night, with a few other spellings of each in `magic.ts`. "Abracadabra" picks one. Every tenth worry gets fireworks.
 - **Spicy worries.** Some notes catch fire and come back out as dragon breath, but never one that mentions fire.

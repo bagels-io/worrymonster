@@ -1070,31 +1070,40 @@ more.onclick = () => {
 };
 for (const link of shareMenu.querySelectorAll("a")) link.onclick = () => shareMenu.hidePopover();
 
-const help = $("#help"),
-  wrap = $("#helpWrap");
-let pinned = false;
-function describe(show: boolean, sticky = false) {
-  pinned = sticky;
-  if (show) shareMenu.hidePopover();
-  $("#about").hidden = !show;
-  help.setAttribute("aria-expanded", String(show));
-}
-wrap.onpointerenter = (e) => {
-  if (e.pointerType === "mouse" && !pinned) describe(true);
-};
-wrap.onpointerleave = () => {
-  if (!pinned && !help.matches(":focus-visible")) describe(false);
-};
-help.onfocus = () => {
-  if (help.matches(":focus-visible")) describe(true);
-};
-help.onblur = () => describe(false);
-help.onclick = () => describe(!pinned, !pinned);
+// The flags that explain something, in a bubble: on hover, on keyboard focus, or pinned open by a tap.
+const flags: { wrap: HTMLElement; describe: (show: boolean) => void }[] = [
+  ...document.querySelectorAll<HTMLElement>(".flagWrap"),
+].map((wrap) => {
+  const button = wrap.querySelector("button")!,
+    bubble = wrap.querySelector<HTMLElement>(".bubble")!;
+  let pinned = false;
+  const describe = (show: boolean, sticky = false) => {
+    pinned = sticky;
+    if (show) {
+      shareMenu.hidePopover();
+      for (const flag of flags) if (flag.wrap !== wrap) flag.describe(false);
+    }
+    bubble.hidden = !show;
+    button.setAttribute("aria-expanded", String(show));
+  };
+  wrap.onpointerenter = (e) => {
+    if (e.pointerType === "mouse" && !pinned) describe(true);
+  };
+  wrap.onpointerleave = () => {
+    if (!pinned && !button.matches(":focus-visible")) describe(false);
+  };
+  button.onfocus = () => {
+    if (button.matches(":focus-visible")) describe(true);
+  };
+  button.onblur = () => describe(false);
+  button.onclick = () => describe(!pinned, !pinned);
+  return { wrap, describe };
+});
 document.addEventListener("pointerdown", (e) => {
-  if (!wrap.contains(e.target as Node)) describe(false);
+  for (const { wrap, describe } of flags) if (!wrap.contains(e.target as Node)) describe(false);
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") describe(false);
+  if (e.key === "Escape") for (const { describe } of flags) describe(false);
 });
 // An old secret, for anyone at a keyboard.
 const secret = secretKeys();

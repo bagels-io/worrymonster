@@ -139,3 +139,24 @@ test("the site can be shared, and the link has a picture", async ({ page, reques
   const { pathname, search } = new URL(picture!);
   expect((await request.get(pathname + search)).headers()["content-type"]).toBe("image/jpeg");
 });
+
+test("the egg flag gives clues, one bubble at a time", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#wake")).toBeVisible();
+  const clues = page.locator("#clues");
+  await page.hover("#hints");
+  await expect(clues).toBeInViewport({ ratio: 1 });
+  await page.click("#hints");
+  await page.hover("#help");
+  await expect(page.locator("#about")).toBeInViewport({ ratio: 1 });
+  await expect(clues).toBeHidden();
+  await page.click("#hints");
+  await expect(clues).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(clues).toBeHidden();
+  // The flags leave room for the count beside them, even with thousands eaten.
+  await page.evaluate(() => (document.querySelector("#count")!.textContent = "88,888"));
+  const right = await page.locator("#badge").evaluate((el) => el.getBoundingClientRect().right);
+  expect(right).toBeLessThanOrEqual((await page.locator("#flags").boundingBox())!.x + 12);
+  await noSidewaysScroll(page);
+});
