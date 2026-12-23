@@ -1,5 +1,5 @@
 import { pulse, shuffleBag } from "./surprises";
-import { hold, smooth } from "./motion";
+import { hold, mix, smooth } from "./motion";
 export const gestures = [
   "twirl",
   "stand",
@@ -59,6 +59,7 @@ export function sleepYawnClock(random = Math.random) {
 // Offsets from the resting pose. Angles are radians, distances are art pixels
 // and everything else runs from 0 to 1. The springs in monster.js turn these
 // targets into weight, overlap and follow-through.
+type Offsets = ReturnType<typeof rest>;
 const rest = () => ({
   /** Whole turns on the spot. */
   spin: 0,
@@ -108,13 +109,47 @@ const rest = () => ({
   props: [] as Prop[],
 });
 /** How long a routine takes, in seconds. */
-export const lasts = (name: Gesture | null) => (name === "twirl" ? 8 : 4);
+export const lasts = (name: Gesture | null) => (name === "twirl" ? 8.2 : 4);
 // From 0 to 1 at a steady pace, easing in and out over `ease` seconds.
 function glide(t: number, from: number, to: number, ease: number) {
   const x = Math.min(to - from, Math.max(0, t - from)),
     long = to - from,
     ramp = (u: number) => (u <= 0 ? 0 : u < ease ? (u * u) / (2 * ease) : u - ease / 2);
   return (ramp(x) - (x > long - ease ? (x - long + ease) ** 2 / (2 * ease) : 0)) / (long - ease);
+}
+// Turning on his own two feet: a foot stays where it is on the rug while the rest of him goes on
+// round, then steps ahead. `turn` is how far it points away from the way he faces.
+const STRIDE = Math.PI / 3;
+export function footfall(facing: number, i: number) {
+  const at = facing / STRIDE + i / 2,
+    whole = Math.floor(at),
+    going = Math.min(1, Math.max(0, (at - whole - 0.52) / 0.46));
+  return {
+    turn: facing ? (whole + smooth(going) - at + i / 2) * STRIDE : 0,
+    lift: facing ? Math.sin(Math.PI * going) : 0,
+  };
+}
+// Down onto the rug again, from `t` = 0 to 1.1: knees bend and his weight goes back, paws feel for
+// the floor, he lets go for the last bit, and his feet come up as he lands with a bounce.
+function sitDown(p: Offsets, t: number) {
+  const squat = hold(t, 0, 0.74, 0.42, 0.2),
+    land = pulse(t - 0.74, 0.34),
+    after = pulse(t - 0.84, 0.26);
+  p.stand *= 1 - 0.46 * smooth(t, 0.04, 0.54) - 0.54 * Math.min(1, Math.max(0, (t - 0.46) / 0.3)) ** 2;
+  p.brace += hold(t, 0.28, 1.1, 0.3, 0.26);
+  p.squash += -0.045 * squat - 0.1 * land;
+  p.lift += -16 * squat - 26 * land;
+  p.nod += 0.17 * squat - 0.07 * after;
+  p.armL += 0.5 * hold(t, 0, 0.56, 0.26);
+  p.armR += 0.5 * hold(t, 0, 0.56, 0.26);
+  p.belly += 0.6 * land;
+  p.toesL += 0.55 * pulse(t - 0.78, 0.3);
+  p.toesR += 0.55 * pulse(t - 0.8, 0.3);
+  p.lids = Math.max(p.lids, 0.7 * land);
+  p.ooh += 0.24 * land;
+  const down = hold(t, 0.02, 0.8, 0.2);
+  p.lookY = mix(p.lookY, 0.8, down);
+  p.watch = Math.max(p.watch, down);
 }
 export function gesture(name: Gesture | null, t: number) {
   const p = rest();
@@ -133,32 +168,31 @@ export function gesture(name: Gesture | null, t: number) {
       // Both paws on the rug, push up, shuffle proudly, then feel for the
       // floor again and plop back down.
       const push = wave(0, 0.96),
-        settle = wave(3.04, 0.96),
-        dance = hold(t, 1.25, 2.75, 0.3);
-      p.brace = push + settle;
-      p.stand = smooth(t, 0.46, 1.06) * (1 - smooth(t, 3.24, 3.86));
-      p.squash = -0.07 * push + 0.07 * wave(0.62, 0.6) - 0.05 * settle - 0.08 * wave(3.66, 0.34);
+        dance = hold(t, 1.25, 2.75, 0.3),
+        proud = hold(t, 0.46, 3.86, 0.6);
+      p.brace = push;
+      p.stand = smooth(t, 0.46, 1.06);
+      p.squash = -0.07 * push + 0.07 * wave(0.62, 0.6);
       p.step = Math.sin((t - 1.2) * 7) * dance;
       p.lean = 12 * p.step;
       p.tilt = -0.05 * Math.sin((t - 1.2) * 7) * dance;
-      p.nod = 0.2 * push + 0.15 * settle - 0.07 * p.stand;
-      p.lift = -34 * push - 24 * settle;
+      p.nod = 0.2 * push - 0.07 * proud;
+      p.lift = -34 * push;
       p.armL = p.armR = 0.24 * dance + 0.5 * wave(0.86, 0.7);
-      p.brow = 0.6 * p.stand;
-      p.smile = 0.35 * p.stand;
+      p.brow = 0.6 * proud;
+      p.smile = 0.35 * proud;
       p.joy = hold(t, 1.75, 2.65);
       p.lids = p.joy;
       p.jaw = 0.32 * hold(t, 1.75, 2.55);
       p.wide = 0.2;
-      p.belly = 0.5 * wave(3.66, 0.34);
       look(0, 0.8, Math.min(1, p.brace));
+      sitDown(p, t - 2.88);
       break;
     }
     case "twirl": {
       // Up on his feet, a wind-up, one slow turn so we can see all of him, a
       // quick one for fun, then a big stretch: ta-da!
       const push = wave(0, 0.92),
-        settle = wave(7.06, 0.92),
         windup = hold(t, 0.98, 1.5, 0.34, 0.24),
         slow = glide(t, 1.36, 4.5, 0.5),
         fast = glide(t, 4.36, 5.56, 0.42),
@@ -166,26 +200,26 @@ export function gesture(name: Gesture | null, t: number) {
         tada = hold(t, 5.46, 7, 0.24, 0.42),
         trot = Math.sin(t * 11);
       p.spin = slow + fast;
-      p.brace = push + settle;
-      p.stand = smooth(t, 0.42, 1) * (1 - smooth(t, 7.22, 7.86));
+      p.brace = push;
+      p.stand = smooth(t, 0.42, 1);
       p.turn = -0.3 * windup;
       p.lean = -9 * windup;
-      p.step = 0.8 * trot * going;
-      p.lift = -20 * push - 16 * settle + 3 * Math.abs(trot) * going + 16 * tada;
-      p.squash = -0.06 * push - 0.05 * settle - 0.05 * windup + 0.02 * going - 0.09 * wave(5.36, 0.3) + 0.075 * tada;
+      p.lift = -20 * push + 3 * Math.abs(trot) * going + 16 * tada;
+      p.squash = -0.06 * push - 0.05 * windup + 0.02 * going - 0.09 * wave(5.36, 0.3) + 0.075 * tada;
       p.tilt = -0.06 * windup + 0.05 * Math.sin(t * 4) * going + 0.05 * tada;
-      p.nod = 0.15 * push + 0.12 * settle - 0.1 * tada;
+      p.nod = 0.15 * push - 0.1 * tada;
       p.armL = (1.02 + 0.12 * Math.sin(t * 5)) * going + 1.62 * tada - 0.1 * windup;
       p.armR = (1.02 - 0.12 * Math.sin(t * 5)) * going + 1.62 * tada + 0.2 * windup;
       p.curl = 0.22 * going + 0.3 * tada;
-      p.smile = 0.35 * smooth(t, 0.8, 1.3) * (1 - smooth(t, 7, 7.6)) + 0.25 * tada;
+      p.smile = 0.35 * smooth(t, 0.8, 1.3) * (1 - smooth(t, 7.3, 8.1)) + 0.25 * tada;
       p.jaw = 0.22 * going + 0.55 * tada;
       p.brow = 0.6 * windup + 0.4 * going + 0.6 * tada;
       p.lids = p.joy = hold(t, 5.66, 6.9, 0.2);
       p.earL = p.earR = 0.5 * going;
       p.wind = 0.8 * going;
-      p.belly = 0.5 * wave(5.5, 0.34) + 0.5 * wave(7.66, 0.3);
+      p.belly = 0.5 * wave(5.5, 0.34);
       look(0, 0, going);
+      sitDown(p, t - 7);
       break;
     }
     case "rub": {
@@ -630,18 +664,17 @@ export function gesture(name: Gesture | null, t: number) {
     case "dance": {
       // Up on his feet. The middle two seconds are four beats that can go round and round.
       const push = wave(0, 0.9),
-        settle = wave(3.14, 0.82),
-        k = hold(t, 0.55, 3.45, 0.42),
+        k = hold(t, 0.55, 3.4, 0.42),
         side = Math.sin(t * 2 * Math.PI),
         swing = Math.sin(t * Math.PI);
-      p.brace = push + settle;
-      p.stand = smooth(t, 0.4, 0.95) * (1 - smooth(t, 3.26, 3.86));
+      p.brace = push;
+      p.stand = smooth(t, 0.4, 0.95);
       p.step = side * k;
       p.lean = 21 * side * k;
       p.tilt = -0.11 * side * k;
       p.turn = 0.14 * swing * k;
-      p.squash = 0.04 * Math.cos(t * 4 * Math.PI) * k - 0.06 * push - 0.05 * settle;
-      p.lift = 6 * Math.cos(t * 4 * Math.PI) * k - 20 * push - 16 * settle;
+      p.squash = 0.04 * Math.cos(t * 4 * Math.PI) * k - 0.06 * push;
+      p.lift = 6 * Math.cos(t * 4 * Math.PI) * k - 20 * push;
       p.armL = (0.72 + 0.75 * side + 0.35 * swing) * k;
       p.armR = (0.72 - 0.75 * side - 0.35 * swing) * k;
       p.curl = 0.3 * k;
@@ -650,6 +683,7 @@ export function gesture(name: Gesture | null, t: number) {
       p.joy = p.lids = hold(t, 0.6, 3.4, 0.3);
       p.earL = 0.5 * side * k;
       p.earR = -0.5 * side * k;
+      sitDown(p, (t - 3) * 1.1);
       break;
     }
     case "peekaboo": {

@@ -22,7 +22,7 @@ export const cues: Record<Exclude<Gesture, "snuff">, readonly SoundCue[]> = {
     [3.1, "steps", 0.4, 1.06],
     [4.45, "whoosh", 0.8, 1.15],
     [5.46, "tada", 0.6],
-    [7.6, "plop", 0.7],
+    [7.72, "plop", 0.7],
   ],
   stand: [
     [1.2, "steps", 0.5],

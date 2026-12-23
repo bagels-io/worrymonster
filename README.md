@@ -53,7 +53,7 @@ The monster is a stack of layers cut from the reference drawings: hat, head, paw
 
 The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music from `art/music.py`, both made with ElevenLabs. `art/loop.py` cuts a tune so that it goes round without a seam.
 
-The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back.
+The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back. Nobody drew his legs standing up, so those are always 3D: they stay planted on the rug and step round as he turns, and swap with the drawn feet once he has sat down.
 
 | File in `src/monster/` | What                                                                                           |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
