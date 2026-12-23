@@ -1,8 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
+import { takeTurn } from "./scripts/browser-lock.mjs";
+import { args } from "./scripts/browser.mjs";
 
 // Runs against a built app on this project's test port, started here unless one is
 // already running:  npm run build && npm run test:e2e
 // BASE_URL points it somewhere else. One worker: bagels-dev runs one headless browser at a time.
+//
+// Runs from every worktree take turns. The wait is here, not in globalSetup, because Playwright starts
+// or reuses the server before that: it would pick up the server of the run it is waiting for. Here it
+// also comes before any timeout starts. The turn ends with this process.
+if (!process.argv.includes("--list")) await takeTurn();
+
 const port = Number(process.env.PORT ?? "3301");
 
 export default defineConfig({
@@ -16,7 +24,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.BASE_URL ?? `http://localhost:${port}`,
     trace: { mode: "retain-on-failure", screenshots: false },
-    launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+    launchOptions: { args },
   },
   webServer: process.env.BASE_URL
     ? undefined

@@ -12,7 +12,12 @@ major is a deliberate step taken across all sites together.
 - Port for testing: 3301. Run the app on it to check your work (`npm run dev -- -p 3301`, or
   `npm run build && npm start -- -p 3301`); reachable at http://bagels-dev:3301 over the tailnet. Set
   `PORT=3301` for `npm run test:e2e` too, as the shell may already have another PORT. Stop what you start, by PID.
-- bagels-dev is shared: check `free -m` before a build or browser test, one headless browser at a time.
+- bagels-dev is shared: check `free -m` before a build or browser test.
+- Browser runs take turns across all worktrees, as the 3D scene is drawn on the CPU. Always start browsers with
+  `npm run test:e2e`, `node scripts/shot.mjs` (screenshots, with clicks and typing; usage at its top) or `launch()`
+  from `scripts/browser.mjs` in a script of your own. Never use a bare `chromium.launch`, or another project's
+  screenshot script. Keep each run short and close the browser when done. Waiting can take minutes (20 at most, then
+  it goes ahead anyway), so run them in the background or with a long command timeout.
 - Next.js 16 differs from what you remember: read `node_modules/next/dist/docs/` before writing code.
   Cache Components is on: anything reading the database calls `await connection()` first, or it gets
   frozen at build time.

@@ -26,6 +26,7 @@ Use HTTPS for microphone access outside localhost.
 | `src/server/env.ts`                 | Environment variables, checked with Zod. The list is in `.env.example`.                                    |
 | `art/`                              | Full-quality originals of the art, and the scripts that turn them into his moving parts.                   |
 | `public/`                           | Art, his moving parts (`rig/`), sounds and the speech model.                                               |
+| `scripts/`                          | Starting a browser, for screenshots or your own scripts, so that runs take turns.                          |
 | `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                                     |
 | `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io runs deploy.sh on push; PM2 runs the app.                                     |
 
