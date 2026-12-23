@@ -1,6 +1,7 @@
 import { preload } from "react-dom";
 import { Help } from "@/components/help";
 import { Logo } from "@/components/logo";
+import { Share } from "@/components/share";
 import { StartMonster } from "@/components/start-monster";
 
 // What the scene draws, fetched before its code arrives.
@@ -45,6 +46,7 @@ export default function Home() {
             <path id="waves" d="M15 8q4 4 0 8M18 5q7 7 0 14" />
           </svg>
         </button>
+        <Share />
       </header>
       <h1>
         <Logo />

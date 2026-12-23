@@ -102,3 +102,37 @@ test("still starts with reduced motion and missing files", async ({ page }) => {
   await expect(page.locator("#wake")).toBeVisible();
   await expect(page.locator("#loading")).toBeHidden();
 });
+
+test("the site can be shared, and the link has a picture", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => void (document.documentElement.dataset.copied = text) },
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator("#wake")).toBeVisible();
+  await page.click("#share");
+  const menu = page.locator("#shareMenu"),
+    site = "https://worrymonster.bagels.io";
+  for (const [name, start] of [
+    ["Facebook", "https://www.facebook.com/sharer/"],
+    ["X (Twitter)", "https://x.com/intent/post"],
+    ["WhatsApp", "https://wa.me/"],
+  ]) {
+    const link = menu.getByRole("link", { name });
+    await expect(link).toBeInViewport({ ratio: 1 });
+    const href = (await link.getAttribute("href"))!;
+    expect(href.startsWith(start)).toBe(true);
+    expect(href).toContain(encodeURIComponent(site));
+  }
+  await menu.getByRole("button", { name: "Copy link" }).click();
+  await expect(menu).toContainText("Copied!");
+  await expect(page.locator("html")).toHaveAttribute("data-copied", site);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await noSidewaysScroll(page);
+
+  const picture = await page.locator('meta[property="og:image"]').getAttribute("content");
+  const { pathname, search } = new URL(picture!);
+  expect((await request.get(pathname + search)).headers()["content-type"]).toBe("image/jpeg");
+});

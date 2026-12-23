@@ -71,8 +71,9 @@
       align-items: center;
     }
     #help,
-    header span,
-    #sound {
+    #badge,
+    #sound,
+    #share {
       background: #16182f99;
       border: 1px solid #fff4;
       backdrop-filter: blur(8px);
@@ -81,7 +82,8 @@
       font-size: 14px;
     }
     #help,
-    #sound {
+    #sound,
+    #share {
       display: grid;
       padding: 10px;
       color: white;
@@ -307,7 +309,7 @@
     }
     #badge {
       display: grid;
-      grid-template-columns: auto auto;
+      grid-template-columns: max-content auto;
       align-items: center;
       gap: 1px 10px;
       text-align: left;
@@ -427,7 +429,7 @@
     #about {
       position: absolute;
       top: calc(100% + 11px);
-      right: -53px;
+      right: -106px;
       box-sizing: border-box;
       width: min(295px, 92vw);
       padding: 16px 18px;
@@ -441,7 +443,7 @@
     #about:before {
       content: "";
       position: absolute;
-      right: 67px;
+      right: 120px;
       top: -8px;
       border: 9px solid transparent;
       border-top: none;
@@ -453,7 +455,63 @@
       inset: -12px 0 auto;
       height: 12px;
     }
-    @media (max-width: 355px) {
+    #share {
+      margin-left: 8px;
+    }
+    /* A popover, so the browser draws it above everything and places it against the page. */
+    #shareMenu {
+      position: absolute;
+      inset: calc(var(--header-top) + 58px) 4vw auto auto;
+      width: 190px;
+      margin: 0;
+      padding: 8px;
+      border: 0;
+      border-radius: 18px;
+      background: #fff9e9;
+      color: #422f52;
+      box-shadow: 0 6px 26px #15092377;
+    }
+    #shareMenu :is(a, button):not([hidden]) {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: none;
+      box-shadow: none;
+      color: inherit;
+      font: 700 16px/1.2 var(--font-nunito);
+      text-align: left;
+      text-decoration: none;
+      scale: 1;
+    }
+    #shareMenu :is(a, button):is(:hover, :focus-visible) {
+      background: #ede2ff;
+    }
+    #shareMenu b {
+      min-width: 0;
+      font-weight: inherit;
+      overflow-wrap: anywhere;
+    }
+    #shareMenu svg {
+      width: 21px;
+      flex: none;
+      color: #805499;
+    }
+    #shareMenu button svg {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    #shareMore path {
+      stroke-width: 3.5;
+    }
+    @media (max-width: 375px) {
       #badge {
         font-size: 12px;
         gap: 6px;

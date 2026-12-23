@@ -34,6 +34,7 @@ import {
   type Meal,
   type Tickle,
 } from "./surprises";
+import { site } from "@/lib/site";
 import { makeSynth } from "./synth";
 import { setupVoice } from "./voice";
 
@@ -1016,11 +1017,34 @@ async function startApp() {
 }
 startApp();
 
+const shareMenu = $("#shareMenu"),
+  copied = $("#copyLink b"),
+  copyLabel = copied.textContent;
+shareMenu.addEventListener("toggle", () => (copied.textContent = copyLabel));
+$("#copyLink").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(site.url);
+    copied.textContent = "Copied!";
+  } catch {
+    // Not allowed to: show the address, to copy by hand.
+    copied.textContent = site.url.replace("https://", "");
+  }
+};
+const more = $("#shareMore");
+more.hidden = !navigator.share;
+more.onclick = () => {
+  shareMenu.hidePopover();
+  // Rejects when they change their mind.
+  navigator.share({ title: site.name, text: site.invitation, url: site.url }).catch(() => {});
+};
+for (const link of shareMenu.querySelectorAll("a")) link.onclick = () => shareMenu.hidePopover();
+
 const help = $("#help"),
   wrap = $("#helpWrap");
 let pinned = false;
 function describe(show: boolean, sticky = false) {
   pinned = sticky;
+  if (show) shareMenu.hidePopover();
   $("#about").hidden = !show;
   help.setAttribute("aria-expanded", String(show));
 }
