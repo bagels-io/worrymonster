@@ -37,6 +37,8 @@ test("with everything downloaded he runs with no internet, voice too", async ({ 
   // The browser's own cache doesn't count.
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.clearBrowserCache");
+  // Left open, it keeps the page from hearing that it is offline.
+  await cdp.detach();
   await context.setOffline(true);
   const failed: string[] = [];
   page.on("requestfailed", (r) => failed.push(new URL(r.url()).pathname));
@@ -47,7 +49,7 @@ test("with everything downloaded he runs with no internet, voice too", async ({ 
   await page.click("#wake");
   await page.fill("textarea", "I want to hurt myself");
   await page.click("#feed");
-  await expect(page.locator("#safe")).toContainText("no internet");
+  await expect(page.locator("#noInternet")).toBeVisible();
   await page.click("#back");
 
   // There is no microphone here, but it only gets as far as asking for one once the voice has loaded.
