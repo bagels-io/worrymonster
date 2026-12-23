@@ -554,16 +554,20 @@ void main() {
   flatten = max(max(globe, scr), smoothstep(1.1, .7, min(length(p - vec2(430., 440.)), length(p - vec2(599., 441.))) / 44.) * (1. - min(lids.x, lids.y)));
   c = mix(c, paint(chewBox, patchFrame, p), scr);
   float cheeks = chewing * (1. - smoothstep(.60, 1.02, length((p - vec2(514., 520.)) / vec2(172., 78.))));
-  float quiet = 1. - max(smoothstep(.05, .2, jaw), smoothstep(.03, .22, ooh));
+  // One mouth at a time: an "ooh" closes as his jaw opens, or they would show as two holes.
+  float pout = ooh * (1. - smoothstep(.03, .2, jaw));
+  float quiet = 1. - max(smoothstep(.02, .09, jaw), smoothstep(.06, .24, pout));
   float bow = (p.x - 516.) / 72.;
-  vec2 lip = vec2(516. + (p.x - 516.) / mix(.78, 1.06, smile), p.y + (smile - .6) * 9. * (bow * bow - .35));
+  vec2 lip = vec2(516. + (p.x - 516.) / (mix(.78, 1.06, smile) * mix(1., .5, smoothstep(0., .24, pout))), p.y + (smile - .6) * 9. * (bow * bow - .35));
   float smiling = cover(smileBox, patchFrame, lip) * quiet * (1. - smoothstep(.1, .5, chewing));
   c = mix(c, paint(smileBox, patchFrame, lip), smiling);
   c = mix(c, paint(chewBox, patchFrame, p), cheeks);
   flatten = max(flatten, max(smiling, cheeks));
   if (jaw > .03) {
+    // Barely open, it starts from where his smile was.
+    float top = mix(503., 489., smoothstep(.03, .5, jaw));
     float gape = max(jaw, .06), sag = 12. * bow * bow * (1. - min(1., gape));
-    vec2 m = vec2(514. + (p.x - 514.) / (wide * mix(.6, 1., smoothstep(0., .55, jaw))), 489. + (p.y - 489. + sag) / gape);
+    vec2 m = vec2(514. + (p.x - 514.) / (wide * mix(.6, 1., smoothstep(0., .55, jaw))), 489. + (p.y - top + sag) / gape);
     float inside = cover(openBox, patchFrame, m) * smoothstep(.03, .12, jaw);
     vec3 maw = paint(openBox, patchFrame, m) * mix(.62, 1., smoothstep(.1, .7, jaw));
     // A soft lower lip keeps small openings from looking like a slot.
@@ -571,12 +575,21 @@ void main() {
     c = mix(c, maw, inside);
     gloss = inside;
   }
-  if (ooh > .02) {
-    float round = mix(.34, 1., ooh);
-    vec2 mid = vec2(514., mix(506., 520., clamp(ooh, 0., 1.)));
-    vec2 m = vec2(514., 520.) + (p - mid) / (round * vec2(1., 1.05));
-    float inside = cover(oohBox, patchFrame, m) * smoothstep(.02, .14, ooh);
-    c = mix(c, paint(oohBox, patchFrame, m), inside);
+  if (pout > .02) {
+    // His lips part before they round, so a small one is a soft, shallow gap and not a tiny hole.
+    vec2 gap = vec2(mix(.72, 1., smoothstep(0., .7, pout)), mix(.06, 1., smoothstep(0., .8, pout)) + max(0., pout - 1.));
+    vec2 mid = vec2(514., mix(509., 520., clamp(pout, 0., 1.)));
+    vec2 m = (p - mid) / gap;
+    // The painted one has fangs and a tongue, which only look right near full size.
+    float drawnOoh = smoothstep(.5, .75, pout);
+    vec2 q = m / vec2(29., 24.);
+    float r = length(q), soft = clamp(1.5 / (24. * gap.y), .06, .5);
+    vec3 maw = mix(vec3(.035, .012, .02), vec3(.26, .09, .11), smoothstep(-.1, .9, q.y));
+    // A little shade around it, where his lips turn in.
+    c *= 1. - .3 * (1. - drawnOoh) * smoothstep(.02, .14, pout) * (1. - smoothstep(0., 7., (r - 1.) * 24. * gap.y));
+    float painted = cover(oohBox, patchFrame, vec2(514., 520.) + m);
+    float inside = mix(1. - smoothstep(1. - soft, 1. + soft, r), painted, drawnOoh) * smoothstep(.02, .1, pout);
+    c = mix(c, mix(maw, paint(oohBox, patchFrame, vec2(514., 520.) + m), drawnOoh), inside);
     gloss = max(gloss, inside);
   }
   vec2 brimAt = vec2(576., 316.);

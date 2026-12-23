@@ -468,28 +468,38 @@
     #note[data-voice="on"] #status {
       clip-path: inset(50%);
     }
-    /* His reply, taped up until it is tapped. */
+    /* His reply, taped up until it is tapped. It is all sized from this one font size, which gives way
+       on narrow and short screens so he isn't covered up. */
+    #done {
+      font-size: clamp(21px, min(6.6vw, 4.2dvh), 31.5px);
+    }
+    #done .hint {
+      margin-top: 0.7em;
+      font-size: 0.7em;
+      line-height: 1.35;
+    }
     #letter {
       display: block;
       position: relative;
       box-sizing: border-box;
-      width: min(100%, 310px);
+      /* Tilted, its corners still stay on a phone screen. */
+      width: min(100% - 0.5em, 14.8em);
       margin: 0 auto;
-      padding: 22px 20px 14px;
+      padding: 1.05em 0.95em 0.67em;
       rotate: -2.5deg;
       border-radius: 3px;
       background: linear-gradient(100deg, #fffaed, #f3e8d2);
       box-shadow: 0 8px 18px #0d071a88;
       color: #422f52;
-      font: 600 21px/1.3 var(--font-fredoka);
+      font: 600 1em/1.3 var(--font-fredoka);
     }
     #letter:before {
       content: "";
       position: absolute;
-      top: -8px;
-      left: calc(50% - 32px);
-      width: 64px;
-      height: 18px;
+      top: -0.38em;
+      left: calc(50% - 1.52em);
+      width: 3.04em;
+      height: 0.86em;
       rotate: 3deg;
       background: #ffda84dd;
     }
@@ -501,10 +511,13 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      margin-top: 8px;
+      gap: 0.36em;
+      margin-top: 0.57em;
       color: #805499;
-      font: 700 14px/18px var(--font-nunito);
+      font: 700 0.67em/1.3 var(--font-nunito);
+    }
+    #letter svg {
+      width: 1.15em;
     }
     /* A jar of worries and plain words, with no box around them, so it doesn't look like a button. */
     #badge {
