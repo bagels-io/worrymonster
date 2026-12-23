@@ -3,7 +3,8 @@
   films.py <pictures of the patch> <picture of the whole room, sleeping> <out folder> <ffmpeg>
 
 Pictures are drawn at up to 12 a second. Where every other one was skipped to save time, and to get to
-24 a second, the ones between are worked out from how each point moves between its neighbours.
+24 a second, the ones between are worked out from how each point moves between its neighbours. That leaves
+ghosts where he moves fast, so there draw the real ones as well: eat:3.5, for one.
 """
 import os
 import subprocess
@@ -21,7 +22,8 @@ flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
 
 
 def read(clip, i):
-    return cv2.imread(os.path.join(frames, f"{clip}-{i:03d}.png"))
+    path = os.path.join(frames, f"{clip}-{i}.png")
+    return cv2.imread(path) if os.path.exists(path) else None
 
 
 def between(a, b):
@@ -36,20 +38,24 @@ def between(a, b):
     return ((sides[0] + sides[1]) / 2 * (1 - k) + (a.astype("f4") + b) / 2 * k + 0.5).clip(0, 255).astype("u1")
 
 
-def fill(pictures, end):
+def fill(clip, pictures, end):
     """A picture for each None, then one between each two. The end is what comes next, and isn't kept."""
     p = pictures + [end]
     for i, q in enumerate(p):
         if q is None:
             p[i] = between(p[i - 1], p[i + 1])
-    return [q for a, b in zip(p, p[1:]) for q in (a, between(a, b))]
+    film = []
+    for i, (a, b) in enumerate(zip(p, p[1:])):
+        half = read(clip, f"{i:03d}.5")
+        film += [a, between(a, b) if half is None else half]
+    return film
 
 
 for clip, n in CLIPS.items():
-    p = [read(clip, i) for i in range(n)]
+    p = [read(clip, f"{i:03d}") for i in range(n)]
     if clip == "sleep":
         p = [q if i <= n // 2 else p[n - i] for i, q in enumerate(p)]
-    p = fill(p, p[0] if clip in ("sleep", "idle") else read("idle", 0))
+    p = fill(clip, p, p[0] if clip in ("sleep", "idle") else read("idle", "000"))
     h, w = p[0].shape[:2]
     # Two kinds, as not every browser plays both.
     for kind in (

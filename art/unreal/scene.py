@@ -5,7 +5,7 @@
   --stage 1920        width and height of the whole picture
   --samples 48        light paths per pixel
   --patch             only the part around him, as the page lays it over the still room
-  --at sleep:0 ...    moments to draw, as clip:frame (see poses.py)
+  sleep:0 eat:3.5 ... moments to draw, as clip:frame (see poses.py)
   --save <file>       also save the .blend, for opening by hand or taking to Unreal
 
 Pictures come out as linear EXR with the passes finish.py needs to clean them up.
@@ -535,14 +535,18 @@ o = tube("strap", strap, 1, STRAP, flat=(0.030, 0.006), parent=torso)
 o.data.twist_mode = "Z_UP"
 
 # The worry: a sheet of paper, crumpled.
-g = 60
+g = 220
 u = R.normal(size=(46, 3))
 u /= np.linalg.norm(u, axis=1, keepdims=True)
 a, b = np.meshgrid(np.linspace(0, 2 * np.pi, g, endpoint=False), np.linspace(-np.pi / 2, np.pi / 2, g // 2), indexing="ij")
 d = np.stack([np.cos(b) * np.cos(a), np.cos(b) * np.sin(a), np.sin(b)], -1)
 far = R.uniform(0.76, 1.0, 46)
-r = np.min(np.where(d @ u.T > 0.05, far / np.maximum(d @ u.T, 0.05), 9), -1)
-v = (d * np.clip(r, 0.6, 1.16)[..., None]).reshape(-1, 3)
+# Folds: flat faces that meet in sharp creases, a few big ones and then smaller ones.
+r = 1.12
+for i in range(20):
+    size = 1.1 + 0.16 * i
+    r = r - 0.16 / size * np.abs((d @ u[i] * size + far[i] * 40 + 0.35 * np.abs(d @ u[i + 20])) % 2 - 1)
+v = (d * np.clip(r / r.mean() * 0.95, 0.6, 1.25)[..., None]).reshape(-1, 3)
 f = [(i * (g // 2) + j, ((i + 1) % g) * (g // 2) + j, ((i + 1) % g) * (g // 2) + j + 1, i * (g // 2) + j + 1) for i in range(g) for j in range(g // 2 - 1)]
 worry = mesh("worry", v, f, PAPER, smooth=False)
 
@@ -866,9 +870,10 @@ if "--save" in args:
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(opt("--save", "")), compress=True)
 for m in MOMENTS:
     clip, i = m.split(":")
-    path = os.path.join(OUT, f"{clip}-{int(i):03d}.exr")
+    whole, half = i.removesuffix(".5"), ".5" if i.endswith(".5") else ""
+    path = os.path.join(OUT, f"{clip}-{int(whole):03d}{half}.exr")
     if os.path.exists(path):
         continue
-    set_pose(pose(clip, int(i)))
+    set_pose(pose(clip, float(i)))
     r.filepath = path
     bpy.ops.render.render(write_still=True)

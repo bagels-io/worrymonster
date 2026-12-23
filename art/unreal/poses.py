@@ -92,5 +92,5 @@ def pose(clip, i):
     if t < 1.2:
         # From the note at the bottom, up in an arc and into his mouth.
         s = 0.17 - 0.075 * fly
-        p["worry"] = (0.0, -2.0 + 1.62 * fly, 0.10 + 1.05 * fly + 0.45 * math.sin(math.pi * fly), s, 4 * fly)
+        p["worry"] = (0.0, -2.0 + 1.58 * fly, 0.10 + 1.19 * fly + 0.45 * math.sin(math.pi * fly), s, 4 * fly)
     return p
