@@ -25,7 +25,7 @@ test("sounds missed in a hidden tab stay missed, and breaking off is noticed", (
   const clock = cueClock();
   assert.equal(clock("twirl", 0.1).due.length, 0);
   assert.equal(clock("twirl", 7).due.length, 0);
-  assert.equal(clock("twirl", 7.9).due.length, 0);
+  assert.equal(clock("twirl", 8.1).due.length, 0);
   assert.equal(clock(null, 0).cut, false);
   clock("hum", 0.5);
   assert.equal(clock(null, 0).cut, true);
