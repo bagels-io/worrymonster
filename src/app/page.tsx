@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { preload } from "react-dom";
 import { Help } from "@/components/help";
 import { Logo } from "@/components/logo";
@@ -44,21 +45,25 @@ export default function Home() {
         <span id="badge" aria-live="polite" data-waiting="">
           <svg viewBox="0 0 58 72" aria-hidden="true">
             <path fill="#dbe9ff30" d={jar} />
-            {worries.map(([x, y, size, turn, fill]) => (
-              <g key={`${x} ${y}`} transform={`translate(${x} ${y}) rotate(${turn}) scale(${size})`}>
-                <path fill={fill} d="M-9-3-5-9 2-10 8-6 10 1 6 8-1 10-8 6Z" />
-                <path
-                  fill="none"
-                  stroke="#b9a78f"
-                  strokeWidth="1.1"
-                  d="M-9-3-2-2 2-10M-2-2 1 4 10 1M1 4-1 10M-2-2-8 6"
-                />
+            {worries.map(([x, y, size, turn, fill], i) => (
+              <g key={`${x} ${y}`} data-jar="worry" style={{ "--i": i } as CSSProperties}>
+                <g transform={`translate(${x} ${y}) rotate(${turn}) scale(${size})`}>
+                  <path fill={fill} d="M-9-3-5-9 2-10 8-6 10 1 6 8-1 10-8 6Z" />
+                  <path
+                    fill="none"
+                    stroke="#b9a78f"
+                    strokeWidth="1.1"
+                    d="M-9-3-2-2 2-10M-2-2 1 4 10 1M1 4-1 10M-2-2-8 6"
+                  />
+                </g>
               </g>
             ))}
             <path fill="none" stroke="#e8f1ffb0" strokeWidth="2" d={jar} />
             <path stroke="#fff9" strokeWidth="3" strokeLinecap="round" d="M10 27V52" />
-            <rect x="9" y="3" width="40" height="11" rx="3" fill="#c98f58" />
-            <path stroke="#a56f41" strokeWidth="2" d="M9 9H49" />
+            <g data-jar="lid">
+              <rect x="9" y="3" width="40" height="11" rx="3" fill="#c98f58" />
+              <path stroke="#a56f41" strokeWidth="2" d="M9 9H49" />
+            </g>
           </svg>
           <span>
             <b id="count" /> worries eaten
