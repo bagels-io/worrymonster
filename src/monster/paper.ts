@@ -45,7 +45,9 @@ export function makePaper(map: T.Texture) {
         return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y);
       }
       void main() {
-        vec3 c = texture2D(map, at).rgb, n = normalize(facing) * (gl_FrontFacing ? 1. : -1.);
+        vec4 drawn = texture2D(map, at);
+        // See-through outside the torn edge, whose colour is undone from the nothing beside it.
+        vec3 c = drawn.rgb / max(drawn.a, .01), n = normalize(facing) * (gl_FrontFacing ? 1. : -1.);
         vec2 p = at * vec2(420., 190.);
         float here = fibre(p) + .5 * fibre(p * 2.3);
         vec2 lean = vec2(fibre(p + vec2(.6, 0.)) + .5 * fibre(p * 2.3 + vec2(1.4, 0.)), fibre(p + vec2(0., .6)) + .5 * fibre(p * 2.3 + vec2(0., 1.4))) - here;
@@ -53,8 +55,8 @@ export function makePaper(map: T.Texture) {
         // Ink lies a little smoother than the paper around it.
         float ink = 1. - smoothstep(.1, .5, c.g);
         c = shade(c * tint, n, .9 - .3 * ink, open, .25, 0.);
-        gl_FragColor = vec4(c, opacity);
-        motion = vec4(travel(), 0., opacity * .75);
+        gl_FragColor = vec4(c, opacity * drawn.a);
+        motion = vec4(travel(), 0., opacity * drawn.a * .75);
       }`,
   });
   return { material, uniforms, follow: (mesh: T.Mesh) => remember(mesh, wasView) };

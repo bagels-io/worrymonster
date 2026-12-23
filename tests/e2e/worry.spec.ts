@@ -72,7 +72,9 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   await page.click("#feed");
   await expect(page.locator("#done")).toBeVisible();
   await expect.poll(() => eaten(page)).toBe(before + 1);
-  // Afterwards he goes home by himself, still awake.
+  // His reply waits to be read, then he goes home, still awake.
+  await page.waitForTimeout(6000);
+  await page.click("#letter");
   await expect(page.locator("#done")).toBeHidden();
   await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
   await expect(page.locator("#pet")).not.toHaveAttribute("data-moved");
@@ -85,8 +87,9 @@ test("a magic word sets off a show, and things in his room can be tapped", async
   const before = await eaten(page);
   await page.fill("textarea", "Dragon!");
   await page.click("#feed");
-  await expect(page.locator("#done p")).toContainText("Spicy");
+  await expect(page.locator("#reply")).toContainText("Spicy");
   await expect.poll(() => eaten(page)).toBe(before + 1);
+  await page.click("#letter");
   await expect(page.locator("#app")).toHaveAttribute("data-state", "idle");
   // Out of sight on a phone, whose screen only shows the middle of the room.
   for (const name of ["Open the toy box", "Squeeze the teddy"])
