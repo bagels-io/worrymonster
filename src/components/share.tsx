@@ -5,7 +5,7 @@ const url = encodeURIComponent(site.url),
 
 // X keeps the first picture it saw for an address, and saw this one with an older picture. Written
 // this way the address is new to it. After changing opengraph-image.jpg, change what follows the "?".
-const forX = encodeURIComponent(`${site.url}/?x`);
+const forX = encodeURIComponent(`${site.url}/?yum`);
 
 // Plain links, so none of these sites hears about a visitor who doesn't choose it.
 const places = [
