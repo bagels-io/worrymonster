@@ -768,9 +768,10 @@ void main() {
   float girth = (1.25 + 1.1 * fract(seed * 7.3)) * fineness * (1. - s * .82);
   v.xy += side * position.x * girth;
   across = position.x;
-  vec4 c = pick(box, frame, root.xy + tip * .35);
+  // Grown where its root is, so hairs on the outline reach out past it.
+  vec4 c = vec4(pick(box, frame, root.xy + tip * .35).rgb, pick(box, frame, root.xy).a);
 #ifdef PALM
-  vec4 c2 = pick(palmBox, palmFrame, root.xy + tip * .35);
+  vec4 c2 = vec4(pick(palmBox, palmFrame, root.xy + tip * .35).rgb, pick(palmBox, palmFrame, root.xy).a);
   c.a *= 1. - smoothstep(.55, .95, palm);
   c2.a *= smoothstep(.05, .45, palm);
   c = vec4(mix(c.rgb * c.a, c2.rgb * c2.a, palm) / max(.004, mix(c.a, c2.a, palm)), max(c.a, c2.a));
@@ -844,12 +845,16 @@ void main() {
   vec3 trail = vec3(-root.z, 0., root.x - 512.) * whirl * .00042;
   float sideways = min(1., length(up.xz) * 1.4), ruffle = sin(time * (1.5 + seed) + root.x * .02 + root.y * .013);
   vec3 way = lie.xyz * lie.w, bend = vec3(drag.x + .06 * ruffle, -.16, 0.) + trail + up * vec3(1., 0., 1.) * sideways * min(.5, abs(whirl) * .055);
-  vec3 p = way * s + up * (3. + lie.w * (.34 * s - .16 * s * s)) + bend * lie.w * s * s;
-  vec3 q = p + (way + up * lie.w * (.34 - .32 * s) + 2. * bend * lie.w * s) * .06;
+  // Hairs on his outline stand out further, some more than others, so it never looks smooth.
+  vec3 n = aim(up);
+  float loft = .34 + (.35 + .55 * fract(seed * 9.1)) * (1. - smoothstep(.1, .65, abs(n.z)));
+  vec3 p = way * s + up * (3. + lie.w * (loft * s - .16 * s * s)) + bend * lie.w * s * s;
+  vec3 q = p + (way + up * lie.w * (loft - .32 * s) + 2. * bend * lie.w * s) * .06;
   // The art's y runs down.
   p = root.xyz + p * vec3(1., -1., 1.);
   q = root.xyz + q * vec3(1., -1., 1.);
-  vec3 v = place(p.xy, p.z), n = aim(up), ahead = place(q.xy, q.z);
+  vec3 v = place(p.xy, p.z), ahead = place(q.xy, q.z);
+  n = aim(up);
   vec3 moved = wasPlace(p.xy, p.z) - v;
   vec2 along = ahead.xy - v.xy, side = normalize(vec2(-along.y, along.x) + 1e-5);
   v.xy += side * position.x * (1.25 + 1.1 * fract(seed * 7.3)) * fineness * (1. - s * .82);

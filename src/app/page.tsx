@@ -1,11 +1,24 @@
 import Image from "next/image";
 import { preload } from "react-dom";
 import { Help } from "@/components/help";
+import { Share } from "@/components/share";
 import { StartMonster } from "@/components/start-monster";
 import { site } from "@/lib/site";
 
 // What the scene draws, fetched before its code arrives.
 const art = ["/img/room", "/img/floor", "/rig/atlas", "/rig/shape", "/rig/aux"];
+
+const jar = "M12 13C5 17 4 22 4 28V60Q4 69 13 69H45Q54 69 54 60V28C54 22 53 17 46 13Z";
+// The crumpled worries in the jar: where each sits, its size, turn and paper colour.
+const worries = [
+  [15, 60, 0.8, 0, "#fff4dc"],
+  [31, 61, 0.8, 40, "#f0e2ca"],
+  [45, 59, 0.7, 80, "#fff4dc"],
+  [22, 47, 0.8, 120, "#f6e9d2"],
+  [39, 47, 0.8, 200, "#fff8e8"],
+  [12, 36, 0.6, 60, "#fff4dc"],
+  [29, 34, 0.7, 10, "#f0e2ca"],
+] as const;
 
 // Everything on the page, asleep and loading. src/monster/main.ts takes over from here: it draws the
 // room behind this markup and switches the sections by changing data-state on #app.
@@ -28,7 +41,27 @@ export default function Home() {
       </div>
       <header>
         <span id="badge" aria-live="polite" data-waiting="">
-          <b id="count" /> Worries eaten
+          <svg viewBox="0 0 58 72" aria-hidden="true">
+            <path fill="#dbe9ff30" d={jar} />
+            {worries.map(([x, y, size, turn, fill]) => (
+              <g key={`${x} ${y}`} transform={`translate(${x} ${y}) rotate(${turn}) scale(${size})`}>
+                <path fill={fill} d="M-9-3-5-9 2-10 8-6 10 1 6 8-1 10-8 6Z" />
+                <path
+                  fill="none"
+                  stroke="#b9a78f"
+                  strokeWidth="1.1"
+                  d="M-9-3-2-2 2-10M-2-2 1 4 10 1M1 4-1 10M-2-2-8 6"
+                />
+              </g>
+            ))}
+            <path fill="none" stroke="#e8f1ffb0" strokeWidth="2" d={jar} />
+            <path stroke="#fff9" strokeWidth="3" strokeLinecap="round" d="M10 27V52" />
+            <rect x="9" y="3" width="40" height="11" rx="3" fill="#c98f58" />
+            <path stroke="#a56f41" strokeWidth="2" d="M9 9H49" />
+          </svg>
+          <span>
+            <b id="count" /> worries eaten
+          </span>
         </span>
         <Help />
         <button id="sound" aria-label="Mute sound">
@@ -45,6 +78,7 @@ export default function Home() {
             <path id="waves" d="M15 8q4 4 0 8M18 5q7 7 0 14" />
           </svg>
         </button>
+        <Share />
       </header>
       <h1>
         <Image
