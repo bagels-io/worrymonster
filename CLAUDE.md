@@ -18,6 +18,7 @@ major is a deliberate step taken across all sites together.
   from `scripts/browser.mjs` in a script of your own. Never use a bare `chromium.launch`, or another project's
   screenshot script. Keep each run short and close the browser when done. Waiting can take minutes (20 at most, then
   it goes ahead anyway), so run them in the background or with a long command timeout.
+  Tests reuse whatever already answers on `PORT`: if another worktree's server is on 3301, use another port.
 - Next.js 16 differs from what you remember: read `node_modules/next/dist/docs/` before writing code.
   Cache Components is on: anything reading the database calls `await connection()` first, or it gets
   frozen at build time.
