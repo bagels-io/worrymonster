@@ -285,8 +285,17 @@
     }
     /* A scrap of lined paper. main.ts draws the sheet he picks up in the same shape and place. */
     #note {
-      width: min(100%, 340px);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      width: min(100%, 430px);
       margin: 0 auto;
+    }
+    #note > :is(#scrap, #tools) {
+      grid-row: 1;
+    }
+    #note .hint {
+      grid-column: 1 / -1;
     }
     #scrap {
       display: block;
@@ -344,6 +353,12 @@
     #lead {
       display: block;
     }
+    /* Keeps the opening words on one line. */
+    @media (max-width: 350px) {
+      #scrap {
+        font-size: 19px;
+      }
+    }
     textarea {
       display: block;
       resize: none;
@@ -365,12 +380,14 @@
     #tools {
       position: relative;
       display: flex;
-      justify-content: center;
-      gap: 12px;
-      margin-top: -14px;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      /* Just over the edge of the paper. */
+      margin-left: -10px;
     }
     #feed {
-      width: 121px;
+      width: 100px;
       font-size: 18px;
       padding: 0;
       height: 46px;
@@ -427,9 +444,6 @@
         visibility: hidden;
       }
       #mic {
-        position: absolute;
-        right: 22px;
-        bottom: 34px;
         background: #ff9d9d;
         box-shadow: 0 3px #c96f76;
       }
@@ -449,7 +463,7 @@
       align-items: center;
       justify-content: space-between;
       height: 42px;
-      margin: 3px 60px 0 0;
+      margin-top: 3px;
       /* Clear of the lines on the paper. */
       background: #fffaed;
     }
@@ -459,8 +473,10 @@
       border-radius: 4px;
       background: #805499;
     }
-    #status:not(:empty) {
+    #status {
       position: absolute;
+    }
+    #status:not(:empty) {
       left: 50%;
       bottom: calc(100% + 8px);
       translate: -50%;

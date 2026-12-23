@@ -432,10 +432,14 @@ function drawScrap(scrap: HTMLElement, lead: string, text: string) {
       }
       return lines;
     };
-    const large = write(21),
-      fits = large.length <= 3,
-      lines = fits ? large : write(14);
-    lines.forEach((line, i) => c.fillText(line, 26, fits ? 37 + i * 30 : 30 + i * 18, w - 48));
+    // Each size of writing: where its first line goes, how far apart they are, and how many fit.
+    const sizes = [
+      [21, 37, 30, 3],
+      [14, 30, 18, 6],
+      [11, 26, 14, 8],
+    ] as const;
+    const [size, top, step] = sizes.find(([size, , , most]) => write(size).length <= most) ?? sizes[2];
+    write(size).forEach((line, i) => c.fillText(line, 26, top + i * step, w - 48));
   });
 }
 // The shape of the crumpled note: flat facets, cut across by a few deep creases.
@@ -820,7 +824,7 @@ function drawFrame(ms: number) {
     ? H * 0.79
     : state === "safe"
       ? Math.min(H * 0.76, H * 0.91 - 188)
-      : Math.min(H * 0.795, H - 210);
+      : Math.min(H * 0.795, H - 180);
   const target =
     0.9 *
     Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) *
