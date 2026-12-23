@@ -367,9 +367,12 @@ palmL, palmLA = turn(opened, palmLA, -1)
 palmR, palmRA = turn(opened, palmRA, 1)
 
 one = np.ones((N, N), np.float32)
+# The bag hangs over his knee in the drawing: grow coat where it was.
+grey = blur(((poly(LEGL) > 0) & bagzone).astype(np.float32), 1.5)[..., None]
+knee = idle * (1 - grey) + tone(idle, (ia > 0.99) & fur_rgb(idle) & (poly(LEGL) > 0.5) & ~bagzone) * grey
 layers = {
     "body": (bodyC, bodyA, (278, 480, 752, 896)),
-    "legL": (idle, legL, (288, 740, 474, 900)),
+    "legL": (knee, legL, (288, 740, 474, 900)),
     "legR": (idle, legR, (550, 740, 736, 900)),
     "bag": (idle, bag * ia, (274, 638, 414, 780)),
     "armL": (idle, armL, (196, 530, 372, 740)),
@@ -380,6 +383,33 @@ layers = {
     "hat": (idle, hat, (468, 208, 680, 340)),
 }
 FACE = (318, 366, 712, 630)
+HORNS = np.maximum(poly([(318, 372), (318, 250), (360, 245), (396, 320), (380, 350), (356, 374)], 4),
+                   poly([(735, 385), (738, 262), (690, 262), (655, 325), (690, 380)], 4))
+
+
+def furry(C, a):
+    """Where a layer's outline is lilac coat, not paw, horn or hat."""
+    return blur(smooth(C[..., 2] - C[..., 1], 6, 22) * (a > 0.3), 4) / (blur((a > 0.3) * 1.0, 4) + 1e-3)
+
+
+def sleeve(i):
+    """An arm from the shoulder to the wrist, where all of it is coat, whatever its colour (see arm.ts)."""
+    x, y, dx, dy, length = [(335, 588, -0.55, 0.835, 142), (689, 588, 0.56, 0.83, 146)][i]
+    return 1 - smooth(((XX - x) * dx + (YY - y) * dy) / length, 0.62, 0.8)
+
+
+def loosen(C, a, n, horns=0, sure=0):
+    """The matte leaves a stepped outline, like card. Round it off and fray it into hair."""
+    k = np.maximum(smooth(furry(C, a), 0.45, 0.8) * (1 - horns), sure)
+    ragged = fray(blur(a, 5) > 0.55, n - 0.3, 7)
+    return a * (1 - k * (1 - ragged))
+
+
+for k, n in (("armL", noise2), ("armR", noise2), ("palmL", noise2), ("palmR", noise2),
+             ("legL", noise2), ("legR", noise2), ("head", noise)):
+    C, a, box = layers[k]
+    horns, sure = (HORNS, 0) if k == "head" else (0, 0 if k.startswith("leg") else sleeve(k[-1] == "R"))
+    layers[k] = (C, loosen(C, a, n, horns, sure).astype(np.float32), box)
 
 
 def mouth(C, zone, cut, soft):
@@ -419,8 +449,7 @@ for name, (C, a, box) in layers.items():
         f = blur(np.maximum(lilac, cream if name == "body" else 0) * (a > 0.3), 3)
         if name == "head":
             f *= np.clip(1 - skin, 0, 1)
-            f *= 1 - np.maximum(poly([(318, 372), (318, 250), (360, 245), (396, 320), (380, 350), (356, 374)], 4),
-                                poly([(735, 385), (738, 262), (690, 262), (655, 325), (690, 380)], 4))
+            f *= 1 - HORNS
         if name == "body":
             f *= 1 - np.clip(blur(strapzone.astype(np.float32), 3), 0, 1)
     aux[name] = (f, blur(np.pad(a, 40)[40:-40, 40:-40], 11), dirs.get(name, (hx, hy)))
@@ -467,6 +496,27 @@ Image.fromarray(np.clip(auxmap, 0, 255).astype(np.uint8)).resize((W // 2, H // 2
 
 print("strands")
 COUNT = {"head": 5200, "body": 2600, "armL": 1300, "armR": 1300, "legL": 700, "legR": 700}
+# Hairs along each outline, leaning out over it, or it would look cut out with scissors.
+RIM = {"head": 1100, "body": 800, "armL": 420, "armR": 420, "legL": 160, "legR": 160}
+edge_rng = np.random.default_rng(700)
+
+
+def outline(C, a, f, dx, dy, count, box):
+    """Roots just inside the outline, combed half along the coat and half straight out."""
+    x0, y0, x1, y1 = box
+    d = nd.distance_transform_edt(a > 0.5)
+    p = f * (d > 1) * (d < 9)
+    p[:y0 + 4], p[y1 - 4:], p[:, :x0 + 4], p[:, x1 - 4:] = 0, 0, 0, 0
+    cum = np.cumsum(p.ravel())
+    at = np.searchsorted(cum, (np.arange(count) + edge_rng.random(count)) / count * cum[-1])
+    py, px = np.unravel_index(at, p.shape)
+    s = blur(a, 6)
+    ox, oy = -cv2.Sobel(s, cv2.CV_32F, 1, 0)[py, px], -cv2.Sobel(s, cv2.CV_32F, 0, 1)[py, px]
+    r = np.hypot(ox, oy) + 1e-6
+    ang = np.arctan2(dy[py, px] + 0.9 * oy / r, dx[py, px] + 0.9 * ox / r) + edge_rng.normal(0, 0.28, count)
+    return px, py, ang, 14 + 16 * edge_rng.random(count)
+
+
 blob, spans = [], {}
 for k, count in COUNT.items():
     C, a, (x0, y0, x1, y1) = layers[k]
@@ -488,6 +538,13 @@ for k, count in COUNT.items():
     ln = (15 + 17 * rng.random(len(px))) * (1 + 0.28 * rim[py, px])
     if k == "head":
         ln *= np.where((np.abs(px - 514) < 100) & (py > 400) & (py < 500), 0.6, 1)
+    edges = [outline(C, a, f, dx, dy, RIM[k], (x0, y0, x1, y1))]
+    if k in ("armL", "armR"):
+        # The raised arm has an outline of its own. Its hairs stay off the resting paw.
+        ex, ey, ea, el = outline(P, PA, np.maximum(smooth(furry(P, PA), 0.6, 0.9), sleeve(k == "armR")), dx, dy, RIM[k], (x0, y0, x1, y1))
+        keep = (f[ey, ex] > 0.5) | (a[ey, ex] < 0.1)
+        edges.append((ex[keep], ey[keep], ea[keep], el[keep]))
+    px, py, ang, ln = (np.concatenate(q) for q in zip((px, py, ang, ln), *edges))
     # Paint from the back to the front: lower fur tucks under the fur above.
     o = np.argsort(-(py + rng.normal(0, 9, len(px))))
     q = np.stack([px * 32, py * 32, (ang % (2 * np.pi)) / (2 * np.pi) * 65535, ln * 512,
