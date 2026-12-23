@@ -820,7 +820,7 @@ function drawFrame(ms: number) {
     ? H * 0.79
     : state === "safe"
       ? Math.min(H * 0.76, H * 0.91 - 188)
-      : Math.min(H * 0.795, H - 210);
+      : Math.min(H * 0.795, H - 180);
   const target =
     Math.min(W * 0.795, (floor - H * (H < 620 && !sleeping ? 0.13 : 0.23)) * 0.77, 450) *
     (1 + 0.03 * Math.min(grown, 10));
