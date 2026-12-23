@@ -15,20 +15,20 @@ Use HTTPS for microphone access outside localhost.
 
 ## What is where
 
-| Path                                | What                                                                                                       |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).           |
-| `src/components/`                   | The help bubble, the share menu, the logo, and `start-monster.tsx`, which starts the scene in the browser. |
-| `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check.       |
-| `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                      |
-| `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                       |
-| `migrations/`                       | Numbered SQL files, applied in order on first use; `PRAGMA user_version` records the last.                 |
-| `src/server/env.ts`                 | Environment variables, checked with Zod. The list is in `.env.example`.                                    |
-| `art/`                              | Full-quality originals of the art, and the scripts that turn them into his moving parts.                   |
-| `public/`                           | Art, his moving parts (`rig/`), sounds and the speech model.                                               |
-| `scripts/`                          | Starting a browser, for screenshots or your own scripts, so that runs take turns.                          |
-| `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                                     |
-| `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io runs deploy.sh on push; PM2 runs the app.                                     |
+| Path                                | What                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src/app/`                          | The page, its styles, `api/count` (everyone's total) and `up` (the health check deploy.sh uses).                     |
+| `src/components/`                   | The help and clue bubbles, the share menu, the logo, and `start-monster.tsx`, which starts the scene in the browser. |
+| `src/monster/`                      | The scene, in Three.js. `main.ts` runs it; the monster, room, voice input, replies and safety check.                 |
+| `src/server/count.ts`               | The total of worries eaten, with a limit per visitor.                                                                |
+| `src/server/db.ts`                  | SQLite (node:sqlite): `all`, `get`, `run`, plain SQL. The database is `data/app.db`.                                 |
+| `migrations/`                       | Numbered SQL files, applied in order on first use; `PRAGMA user_version` records the last.                           |
+| `src/server/env.ts`                 | Environment variables, checked with Zod. The list is in `.env.example`.                                              |
+| `art/`                              | Full-quality originals of the art, and the scripts that turn them into his moving parts.                             |
+| `public/`                           | Art, his moving parts (`rig/`), sounds and the speech model.                                                         |
+| `scripts/`                          | Starting a browser, for screenshots or your own scripts, so that runs take turns.                                    |
+| `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                                               |
+| `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io builds each push in ~/worrymonster-releases, then PM2 switches to it.                   |
 
 Before the database, the total was kept in `data/total.json`. The first request carries it over and leaves that file alone.
 
@@ -46,7 +46,7 @@ The stack and the reasons for it: ~/code/switchboard/docs/STACK.md.
 
 Only the total number of worries eaten by everyone is saved, on the server through `/api/count`. Each browser also remembers its own count, which makes him grow a little between visits (never while you watch). The worries themselves never leave the browser. English speech recognition runs in the browser using vosk-browser and the bundled Vosk small English US 0.15 model (Apache 2.0). Voice input downloads the model on demand. The safety check uses a local phrase list and cannot identify every unsafe situation. The help link opens a separate website.
 
-There is a lullaby while he sleeps and a livelier theme once he is awake (`src/monster/music.ts`); they and the sound effects load after the page is up. Some browsers require interaction before audible playback. Voice replies in `src/monster/replies.json` correspond in order to the numbered audio files. No ElevenLabs key is needed at runtime.
+There is a lullaby while he sleeps and a livelier theme once he is awake (`src/monster/music.ts`); they and the sound effects load after the page is up. Some browsers require interaction before audible playback. What he says as he wakes is in `src/monster/hellos.json` (one a visit), and his replies are in `src/monster/replies.json`; each corresponds in order to the numbered audio files, `hello-01.mp3` and `reply-01.mp3` onwards. `art/voice.py` records them, with the voice and settings to use for new lines. No ElevenLabs key is needed at runtime.
 
 ## Art
 
@@ -56,7 +56,7 @@ The monster is a stack of layers cut from the reference drawings: hat, head, paw
 
 `art/logo.py` cuts the logo into its letters, hat, horns, moon and stars, and fills in what they were hiding. It writes `public/img/logo-felt.webp`, `public/img/logo-parts.webp` and `src/components/logo-parts.json`; `src/components/logo.tsx` lays the pieces out and `globals.css` moves them. With reduced motion they stay still.
 
-`node art/flags.mjs` cuts out the three flags at the top of the page, whose icons are sewn on, and writes `public/img/flags.webp`. `art/flags.png` was made with Nano Banana, using `art/logo.png` as a guide to the felt.
+`node art/flags.mjs` cuts out the four flags at the top of the page, whose icons are sewn on, and writes `public/img/flags.webp`. `art/flags.png` was made with Nano Banana, using `art/logo.png` as a guide to the felt. `node art/egg.mjs` makes the egg flag, `art/flag-egg.png`, out of one of those.
 
 The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music from `art/music.py`, both made with ElevenLabs. `art/loop.py` cuts a tune so that it goes round without a seam.
 
@@ -95,16 +95,20 @@ Open `/sleep-options.html` to compare alternative sleep animations.
 
 ## The realistic mockup
 
-`/unreal` is a mockup of him with film-quality fur and light, standing in for an Unreal Engine 5.9 version, which can't be built on this machine. It plays short films over a still of the room and leaves the total of worries alone. The films are made in `art/unreal/` with Blender 5 (Cycles), in this order; each script's usage is at its top:
+`art/unreal/` keeps a mockup of him with film-quality fur and light, standing in for an Unreal Engine 5.9 version (Unreal can't run on this machine). It is kept for reference and isn't on the site. It plays short films over a still of the room and leaves the total of worries alone. The films are made with Blender 5 (Cycles), in this order; each script's usage is at its top:
 
 1. `shape.py` models his body and grows his fur.
 2. `scene.py` builds the room around him and draws it. `poses.py` says what he does in each film.
 3. `finish.py` cleans off the noise, then adds the glow and film colours.
-4. `films.py` makes the films and the still, in `public/img/unreal/`.
+4. `films.py` makes the films and the still, in `page/img/`.
+
+To see it again at `/unreal`, move `page/page.tsx` and `page/realistic-monster.tsx` to `src/app/unreal/`, `page/img/` to `public/img/unreal/`, and `page/unreal.spec.ts` to `tests/e2e/`.
 
 The floorboards, fabrics and some of the furniture are from [Poly Haven](https://polyhaven.com) (CC0).
 
 ## Easter eggs
+
+The egg flag at the top of the page gives clues to a few of these (`src/components/hints.tsx`), and leaves the rest to be found.
 
 - **Magic words**, when they are the whole note: dragon, boo, disco, party time, bubbles, rainbow, yay, space, snow, thank you and good night, with a few other spellings of each in `magic.ts`. "Abracadabra" picks one. Every tenth worry gets fireworks.
 - **Spicy worries.** Some notes catch fire and come back out as dragon breath, but never one that mentions fire.

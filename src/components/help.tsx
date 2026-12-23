@@ -15,7 +15,7 @@ const steps = [
 /** The "?" flag and what it explains. src/monster/main.ts opens and closes it. */
 export function Help() {
   return (
-    <div id="helpWrap">
+    <div className="flagWrap">
       <button
         id="help"
         aria-label="How Worry Monster works"
@@ -23,7 +23,7 @@ export function Help() {
         aria-controls="about"
         aria-describedby="about"
       />
-      <div id="about" role="tooltip" hidden>
+      <div id="about" className="bubble" role="tooltip" hidden>
         {steps.map(({ text, icon }) => (
           <div key={text}>
             <svg aria-hidden="true" viewBox="0 0 24 24">

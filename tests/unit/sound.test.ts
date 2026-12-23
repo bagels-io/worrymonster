@@ -3,12 +3,20 @@ import { existsSync, readdirSync } from "node:fs";
 import { test } from "vitest";
 import { cueClock, cues, foley } from "@/monster/cues";
 import { lasts, type Gesture } from "@/monster/idle";
+import hellos from "@/monster/hellos.json";
 import { tunes } from "@/monster/music";
+import replies from "@/monster/replies.json";
 
 test("every effect has a recording, and every recording is used", () => {
   const files = readdirSync("public/audio/fx").map((file) => file.replace(".mp3", ""));
   assert.deepEqual(files.sort(), [...foley].sort());
   for (const tune of Object.keys(tunes)) assert.ok(existsSync(`public/audio/music-${tune}.mp3`));
+});
+
+test("everything he says has a recording, and every recording is used", () => {
+  const files = readdirSync("public/audio").filter((file) => /^(hello|reply)-/.test(file));
+  const named = (kind: string, lines: string[]) => lines.map((_, i) => `${kind}-${String(i + 1).padStart(2, "0")}.mp3`);
+  assert.deepEqual(files.sort(), [...named("hello", hellos), ...named("reply", replies)]);
 });
 
 test("each cue plays once, in its move, at any frame rate", () => {
