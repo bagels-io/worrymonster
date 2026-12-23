@@ -57,6 +57,11 @@ test("all idle routines play and settle back to neutral", () => {
   }
 });
 
+test("any idle routine can come first", () => {
+  const first = new Set(Array.from({ length: 2000 }, () => chooseIdle()()));
+  assert.equal(first.size, gestures.length + 4);
+});
+
 test("his parts in the shows are kept for the shows, and settle too", () => {
   const pick = chooseIdle();
   const seen = new Set<string>(Array.from({ length: gestures.length + 4 }, pick));

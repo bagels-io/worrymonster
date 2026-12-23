@@ -134,7 +134,6 @@ export function makeMonster(scene: T.Scene) {
     breathPhase = 0,
     facing = 0,
     whirl = 0,
-    twirled = false,
     kicked: Record<string, boolean> = {};
   // Fire a one-off push the first time a moment is reached.
   const once = (key: string, ready: boolean, push: () => void) => {
@@ -199,16 +198,14 @@ export function makeMonster(scene: T.Scene) {
     const act = !still && (idle || happy) && !listening && !typing && !fixing && age > 1.6 ? now.act : null;
     const quiet = reacting && !now.act && since > 2.2 && age > 1.9 && !guest && !fixing && time - typed > 1.6;
     if (!quiet || !next) {
-      // Showing off his new coat from every side comes first.
-      next = t + (twirled ? 3.2 + random() * 3.6 : 1.4);
+      next = t + 3.2 + random() * 3.6;
       action = null;
     } else if (t >= next) {
-      action = twirled ? pickIdle() : "twirl";
+      action = pickIdle();
       began = t;
       next = t + lasts(action) + 2.4 + random() * 5.5;
     }
     const elapsed = t - began;
-    twirled ||= action === "twirl" && elapsed > 3;
     const yawnAge = sleepYawn(sleep && !still, t);
     const g = yawnAge !== null ? gesture("yawn", yawnAge) : act ? gesture(act.name, act.t) : gesture(action, elapsed);
 
