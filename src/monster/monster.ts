@@ -202,7 +202,9 @@ export function makeMonster(scene: T.Scene) {
     const shock = Math.max(hatFix.shock, bagFix.shock),
       fixing = Math.max(shock, hatFix.reach, bagFix.reach);
     const act = !still && (idle || happy) && !listening && !typing && !fixing && age > 1.6 ? now.act : null;
-    const quiet = reacting && !now.act && since > 2.2 && age > 1.9 && !guest && !fixing && time - typed > 1.6;
+    const greeting = idle && !!track && now.spoken < track.duration;
+    const quiet =
+      reacting && !greeting && !now.act && since > 2.2 && age > 1.9 && !guest && !fixing && time - typed > 1.6;
     if (!quiet || !next) {
       next = t + 3.2 + random() * 3.6;
       action = null;
@@ -769,6 +771,17 @@ export function makeMonster(scene: T.Scene) {
         satchel.open(6);
         s.belly.kick(7);
       });
+    }
+
+    // His hello, as he wakes: only his face and a small nod, as his paws are busy waving.
+    if (greeting && !still) {
+      const said = speech(track, now.spoken);
+      talking = said.jaw;
+      jaw = Math.max(jaw, 0.62 * said.jaw);
+      wide = mix(0.62, 0.86, said.hiss);
+      drop = Math.max(drop, 0.35 * said.jaw);
+      pitch += 0.05 * said.jaw;
+      lift += 4 * said.jaw;
     }
 
     // ------------------------------------------------- springs carry the weight

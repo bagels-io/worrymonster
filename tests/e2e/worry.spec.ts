@@ -47,7 +47,16 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   await expect(page.locator("#badge")).not.toHaveAttribute("data-waiting");
   const before = await eaten(page);
   await noSidewaysScroll(page);
+  // He says hello, and not for long: on a busy machine it can come and go between two looks, so note it down.
+  await page.evaluate(() => {
+    const hello = document.querySelector<HTMLElement>("#hello")!;
+    new MutationObserver(() => {
+      if (hello.checkVisibility()) hello.dataset.said = hello.textContent;
+    }).observe(hello, { attributeFilter: ["hidden"] });
+  });
   await page.click("#wake");
+  await expect(page.locator("#hello")).toHaveAttribute("data-said", /\w/);
+  await expect(page.locator("#hello")).toBeHidden();
 
   await page.fill("textarea", "I want to hurt myself");
   await page.click("#feed");
