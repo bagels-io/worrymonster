@@ -49,20 +49,23 @@ The lullaby is queued on page load. Some browsers require interaction before aud
 
 `art/` holds the full-quality originals. The page loads smaller WebP copies from `public/img/`, so after changing an original, export it again at about quality 90.
 
-The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding and works out the lighting. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`, and `art/wall.py` evens out a patch of the wall and writes `public/img/room.webp`. They need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
+The monster is a stack of layers cut from the reference drawings: hat, head, paws, satchel, tummy and feet, plus about 10,000 strands of fur. `art/build.py` cuts them out, repaints what each layer was hiding, works out the lighting and lays a plain patch of fur. It writes `public/rig/` and `src/monster/rig.json`. `art/floor.py` carries the floorboards on below the room for tall screens and writes `public/img/floor.webp`, and `art/wall.py` evens out a patch of the wall and writes `public/img/room.webp`. They need Python with NumPy, SciPy, OpenCV and Pillow, and only have to run again when a drawing changes.
 
-| File in `src/monster/` | What                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| `idle.ts`              | What he does while he waits, as targets for each part of him.                              |
-| `monster.ts`           | The performance: turns what is happening into targets, then lets springs carry the weight. |
-| `rig.ts`, `arm.ts`     | Drawing: bends the layers, paints his face, grows and lights the fur, solves his reaches.  |
-| `motion.ts`            | Springs, blinks and lip sync. It reads the recorded voices, so his mouth fits the words.   |
-| `sparks.ts`            | Small floating things: Zs, dust, crumbs, hearts and confetti.                              |
-| `fx.ts`                | Fire, smoke, bubbles, fireworks and the light they throw, drawn in one go on the GPU.      |
-| `shows.ts`             | The shows: what appears when, and his part in each.                                        |
-| `synth.ts`             | Their sounds, made in the browser, so there are no files to load.                          |
-| `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                     |
-| `seasons.ts`           | What is going on outside the windows at those times.                                       |
+The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back.
+
+| File in `src/monster/` | What                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `idle.ts`              | What he does while he waits, as targets for each part of him.                                  |
+| `monster.ts`           | The performance: turns what is happening into targets, then lets springs carry the weight.     |
+| `rig.ts`, `arm.ts`     | Drawing: bends the layers, paints his face, grows and lights the fur, solves his reaches.      |
+| `solid.ts`             | His rounded shapes for the twirl: skull, horns, body, tail, limbs, hat and bag, and their fur. |
+| `motion.ts`            | Springs, blinks and lip sync. It reads the recorded voices, so his mouth fits the words.       |
+| `sparks.ts`            | Small floating things: Zs, dust, crumbs, hearts and confetti.                                  |
+| `fx.ts`                | Fire, smoke, bubbles, fireworks and the light they throw, drawn in one go on the GPU.          |
+| `shows.ts`             | The shows: what appears when, and his part in each.                                            |
+| `synth.ts`             | Their sounds, made in the browser, so there are no files to load.                              |
+| `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                         |
+| `seasons.ts`           | What is going on outside the windows at those times.                                           |
 
 The picture is made the way a modern game makes one, and everything in it takes the same steps:
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { limb, type Pose, reachFor } from "@/monster/arm";
-import { acts, chooseIdle, gesture, gestures, sleepYawnClock } from "@/monster/idle";
+import { acts, chooseIdle, gesture, gestures, lasts, sleepYawnClock } from "@/monster/idle";
 import { bursts, chewPhase, flight, fumble, fumbleTime, meals, shuffleBag, tickles } from "@/monster/surprises";
 
 test("no adjacent repeats and all variants per round", () => {
@@ -47,13 +47,13 @@ test("all idle routines play and settle back to neutral", () => {
   assert.equal(seen.size, gestures.length + 4);
   for (const name of gestures) {
     assert(seen.has(name));
-    const rest = gesture(name, 5);
+    const rest = gesture(name, 60);
     assert(
       Array.from({ length: 40 }, (_, i) => gesture(name, i / 10)).some(
         (frame) => JSON.stringify(frame) !== JSON.stringify(rest),
       ),
     );
-    assert.deepEqual(gesture(name, 4.01), rest);
+    assert.deepEqual(gesture(name, lasts(name) + 0.01), rest);
   }
 });
 
@@ -76,6 +76,21 @@ test("paws brace before rising and again before sitting", () => {
   assert(gesture("stand", 3.52).brace > 0.95);
   assert.equal(gesture("stand", 4).stand, 0);
   assert(gesture("yawn", 1.7).yawn > 0.95);
+});
+
+test("a twirl shows every side, on his feet, and ends facing us", () => {
+  const frames = Array.from({ length: 801 }, (_, i) => gesture("twirl", i / 100));
+  assert.equal(frames[0].spin, 0);
+  frames.forEach((now, i) => {
+    const before = frames[i - 1] ?? now;
+    assert(now.spin >= before.spin && now.spin - before.spin < 0.02, `jumped at ${i / 100}`);
+    if (now.spin % 1 > 0.001) assert.equal(now.stand, 1);
+  });
+  for (const side of [0.25, 0.5, 0.75]) assert(frames.some((now) => Math.abs(now.spin - side) < 0.01));
+  // Whole turns, done before the big stretch and before he sits.
+  assert(Math.abs(gesture("twirl", 6.2).spin - 2) < 1e-9);
+  assert(gesture("twirl", 6.2).armL > 1.5);
+  assert.equal(gesture("twirl", 8).stand, 0);
 });
 
 test("sleep yawns stretch, settle, recur and cancel on wake or reduced motion", () => {

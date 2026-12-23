@@ -6,6 +6,7 @@ where each layer sits in the atlas and in the art:
   shape.webp  coverage for every layer
   aux.webp    half size: R fur mask, G soft inner volume, B strand noise
   fur.bin     groomed strands: uint16 x, y, angle, length, seed per strand
+  wool.webp   a repeating piece of coat, for the back and sides he shows in a twirl
 
 Needs numpy, scipy, pillow and opencv-python-headless. Run it only when the
 art or the cuts change; the output is committed.
@@ -497,6 +498,26 @@ np.concatenate(blob).tofile(os.path.join(OUT, "fur.bin"))
 json.dump({"size": [W, H], "layers": {k: {"at": rects[k], "from": list(layers[k][2])} for k in order},
            "fur": spans}, open(os.path.join(ROOT, "..", "src", "monster", "rig.json"), "w"), indent=1)
 print("atlas", W, H, {f: os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT)})
+
+print("wool")
+# Nobody drew his back, so it is laid with the same tufts, combed down, and then
+# overlapped with itself to repeat without a seam.
+r = np.random.default_rng(692)
+TILE, LAP = 512, 80
+at = np.s_[180:180 + TILE + LAP, 180:180 + TILE + LAP]
+hole = np.zeros((N, N), np.float32)
+hole[at] = 1
+wx = 0.35 * np.sin(XX / 47 + 1.3 * np.sin(YY / 61))
+wy = 1 / np.hypot(wx, 1)
+patchy = blur(r.standard_normal((N, N)).astype(np.float32), 15)
+low = np.array([178, 151, 200], np.float32) + (patchy / patchy.std() * 6)[..., None]
+R = thatch(np.broadcast_to(low, (N, N, 3)).astype(np.float32), hole, coat, wx * wy, wy, low, 692, 74, 18, 1.05)[at]
+k = smooth(np.arange(LAP, dtype=np.float32), 0, LAP - 1)
+for _ in range(2):
+    R[:LAP] = R[:LAP] * k[:, None, None] + R[TILE:] * (1 - k[:, None, None])
+    R = R[:TILE].transpose(1, 0, 2)
+Image.fromarray(np.clip(R + 0.5, 0, 255).astype(np.uint8)).save(os.path.join(OUT, "wool.webp"), quality=86, method=6)
+
 if DEBUG:
     A = atlas[..., 3:] / 255
     cv2.imwrite(os.path.join(DEBUG, "atlas.png"), (atlas[..., :3] * A + np.array([40, 58, 96]) * (1 - A))[..., ::-1].clip(0, 255).astype(np.uint8))
