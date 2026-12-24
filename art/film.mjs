@@ -139,7 +139,8 @@ async function shoot(browser) {
     if (route.request().method() === "POST") eaten++;
     return route.fulfill({ json: { total: eaten } });
   });
-  let full = false;
+  let full = false,
+    hearts = false;
   // Whichever reply he picks, it is the one that goes with this worry.
   const replies = JSON.parse(readFileSync(join(import.meta.dirname, "../src/monster/replies.json"), "utf8"));
   await page.route("**/*.js", async (route) => {
@@ -148,14 +149,19 @@ async function shoot(browser) {
     for (const other of replies)
       for (const written of [other, other.replaceAll("'", "\\'")]) body = body.replaceAll(written, line);
     // Being slow is no reason to draw him with less care (watchSpeed in main.ts).
-    if (/>\s*1\s*\/\s*38\b/.test(body)) full = true;
-    return route.fulfill({ response, body: body.replace(/>\s*1\s*\/\s*38\b/, ">1") });
+    const slow = />\s*1\s*\/\s*38\b/,
+      burps = /\["fountain",\s*"heart",[^\]]*\]/;
+    if (slow.test(body)) full = true;
+    if (burps.test(body)) hearts = true;
+    // And always the burp of hearts.
+    return route.fulfill({ response, body: body.replace(slow, ">1").replace(burps, '["heart"]') });
   });
   const said = String(replies.indexOf(line) + 1).padStart(2, "0");
   await page.route("**/audio/reply-*.mp3*", (route) => route.fulfill({ path: join(audio, `reply-${said}.mp3`) }));
   await page.goto(url);
   await page.locator("#loading").waitFor({ state: "hidden" });
   if (!full) throw new Error("Couldn't find where the page lowers its quality");
+  if (!hearts) throw new Error("Couldn't find the list of burps");
   // Only what the story needs: the logo waits for the end.
   await page.addStyleTag({ content: "h1, #flags, #keep, #version, #hello, .hint { visibility: hidden !important }" });
   const session = await page.context().newCDPSession(page);
@@ -194,7 +200,7 @@ function layOut({ gulp, feed, counted, reading, logo, length, wide }) {
     // Arrives with a small overshoot, then settles.
     spring = (t, hz = 1.5, k = 6.5) => (t <= 0 ? 0 : 1 - Math.exp(-k * t) * Math.cos(2 * Math.PI * hz * t));
   const him = [0.5, 0.3],
-    jar = wide ? [0.04, 0.08] : [0.06, 0.05];
+    jar = wide ? [0.04, 0] : [0.06, 0.05];
   window.draw = (t) => {
     // A little closer for the gulp, but never so far that the jar is cut off, over to it for the total, then back.
     const near = 0.06 * ease(t, feed + 0.2, gulp) * (1 - ease(t, gulp + 0.5, gulp + 2)),
@@ -309,16 +315,10 @@ function soundtrack() {
   if (status) throw new Error("ffmpeg failed");
 }
 
-if (!existsSync(name("page", count - 1))) {
-  const browser = await launch();
-  try {
-    await shoot(browser);
-  } finally {
-    await browser.close();
-  }
-}
+// One browser for both, so it waits its turn only once.
 const browser = await launch();
 try {
+  if (!existsSync(name("page", count - 1))) await shoot(browser);
   await cut(browser);
 } finally {
   await browser.close();
