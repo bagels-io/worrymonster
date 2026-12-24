@@ -184,6 +184,13 @@ void main() {
       * (.8 + .2 * sin(across * 19. + time * .11 + float(i))) * (.85 + .15 * sin(px.y * .021 - time * .17));
   }
   c += vec3(.016, .026, .058) * beams * moon;
+  ${either(
+    // Darker behind the words at the top and the buttons below. The page lays this over him too: here he
+    // and his note stay clear of it.
+    `float up = nowAt.y / nowAt.w * .5 + .5;
+  c = mix(c, vec3(.0021, .0052, .0252), 1. - pow(1. - .6 * clamp((up - .54) / .46, 0., 1.), 2.2));
+  c = mix(c, vec3(.0052, .0033, .016), 1. - pow(1. - .74 * clamp((.3 - up) / .3, 0., 1.), 2.2));`,
+  )}
   gl_FragColor = vec4(c, 1.);
 }`;
 

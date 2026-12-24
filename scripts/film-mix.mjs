@@ -35,14 +35,24 @@ for (const [i, s] of sounds.entries()) {
   filters.push(`${chain},adelay=${Math.round(from * 1000)}:all=1[a${i}]`);
 }
 filters.push(
-  `${sounds.map((_, i) => `[a${i}]`).join("")}amix=inputs=${sounds.length}:normalize=0:duration=longest,apad,atrim=0:${duration},loudnorm=I=-18:TP=-1.5:LRA=14,afade=t=out:st=${duration - 1.2}:d=1.2[mix]`,
+  `${sounds.map((_, i) => `[a${i}]`).join("")}amix=inputs=${sounds.length}:normalize=0:duration=longest,apad,atrim=0:${duration},loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st=${duration - 1.2}:d=1.2[mix]`,
 );
 const { status } = spawnSync(
   ffmpeg,
   [
-    ...["-y", "-v", "warning", "-framerate", String(fps), "-i", path.join(folder, "%05d.jpg"), ...inputs],
-    ...["-filter_complex", filters.join(";"), "-map", "0:v", "-map", "[mix]", "-t", String(duration)],
+    ...["-nostdin", "-y", "-v", "warning", "-framerate", String(fps), "-i", path.join(folder, "%05d.jpg"), ...inputs],
+    ...[
+      "-filter_complex",
+      [`[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[picture]`, ...filters].join(";"),
+      "-map",
+      "[picture]",
+      "-map",
+      "[mix]",
+      "-t",
+      String(duration),
+    ],
     ...["-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p", "-color_range", "tv"],
+    ...["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"],
     ...["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out],
   ],
   { stdio: "inherit" },

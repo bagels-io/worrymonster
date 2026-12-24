@@ -595,7 +595,8 @@ function drawScrap(scrap: HTMLElement, lead: string, text: string) {
   });
 }
 let events: [number, Sound | "whoosh"][] = [],
-  origin = 0;
+  origin = 0,
+  aside = 0;
 $("#feed").onclick = () => {
   cancelVoice();
   bonus = null;
@@ -614,6 +615,7 @@ $("#feed").onclick = () => {
     r = scrap.getBoundingClientRect(),
     { offsetWidth: width, offsetHeight: height } = scrap;
   origin = H / 2 - r.y - r.height / 2;
+  if (real) aside = r.x + r.width / 2 - W / 2;
   const cloth = makeSheet(width, height, Math.min(72, size * 0.23)),
     shape = new T.PlaneGeometry(1, 1, cloth.cols - 1, cloth.rows - 1),
     attribute = (name: string, array: Float32Array, size: number) =>
@@ -882,7 +884,7 @@ function foldPaper({ mesh, sheet: cloth }: Paper, { u, f, still, trackX, trackY,
   mesh.scale.setScalar((1 - 0.86 * bite) * projection);
   sheet.uniforms.opacity.value = 1 - smooth((f - 0.95) / 0.05);
   mesh.position.set(
-    projection * (size * (still ? 0 : trackX) + mouth[0] * size * f),
+    projection * (aside * (1 - lift) * (1 - f) + size * (still ? 0 : trackX) + mouth[0] * size * f),
     projection * (launch * (1 - f) + (base + mouth[1] * size) * f + (still ? 0 : trackY * size)),
     z,
   );

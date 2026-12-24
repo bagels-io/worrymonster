@@ -94,6 +94,10 @@ function takeOver(seed) {
   };
   w.film = {
     sounds,
+    /** What loads first differs from run to run, and some of it rolls the dice. */
+    begin() {
+      state = seed >>> 0;
+    },
     /** @param {number} ms @param {boolean} seen */
     step(ms, seen) {
       now = ms;
@@ -124,6 +128,7 @@ try {
   await page.waitForLoadState("networkidle");
   await page.addStyleTag({ content: script.css });
   await page.evaluate(script.setUp);
+  await page.evaluate(() => /** @type {any} */ (window).film.begin());
 
   const { fps, duration } = script,
     frames = Math.round(fps * Math.min(duration, to)),

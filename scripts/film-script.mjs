@@ -60,13 +60,13 @@ function setUp() {
   };
   const over = document.createElement("div");
   over.id = "titles";
-  over.innerHTML = `<p></p><div><b>Worry Monster</b><span>worrymonster.bagels.io</span></div><i></i>`;
+  over.innerHTML = `<p></p><div><b>Worry Monster</b><span>worrymonster.bagels.io</span></div>`;
   document.body.append(over);
   const main = /** @type {HTMLElement} */ (document.querySelector("main")),
     note = /** @type {HTMLElement} */ (document.querySelector("#note")),
     words = /** @type {HTMLTextAreaElement} */ (note.querySelector("textarea")),
     worry = "it all going wrong tomorrow";
-  const [line, end, black] = /** @type {any} */ (over.children);
+  const [line, end] = /** @type {any} */ (over.children);
   const ease = (/** @type {number} */ x) => ((x = Math.min(1, Math.max(0, x))), x * x * (3 - 2 * x));
   w.titles = (/** @type {number} */ t) => {
     // The note lies in the scene, so it moves as the camera does.
@@ -91,7 +91,6 @@ function setUp() {
         : "";
     line.textContent = said ?? "";
     end.style.opacity = String(ease((t - 18) / 0.8));
-    black.style.opacity = String(Math.max(1 - ease(t / 0.9), ease((t - 20.9) / 0.9)));
   };
   w.titles(0);
 }
@@ -109,6 +108,5 @@ export const script = {
 #titles p { position: absolute; inset: auto 0 6vh; margin: 0; font-size: 4.4vh }
 #titles div { position: absolute; inset: 7vh 0 auto }
 #titles b { display: block; font-size: 9vh; line-height: 1.1; color: #ffdf94 }
-#titles span { font-size: 3.6vh }
-#titles i { position: absolute; inset: 0; background: #07060f }`,
+#titles span { font-size: 3.6vh }`,
 };
