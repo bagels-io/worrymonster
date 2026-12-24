@@ -15,9 +15,9 @@
 3. Feed him the note. He crumples it, chews it, gulps it down, and now and then burps.
 4. He writes you a kind reply and reads it to you. What's left of the worry goes in the jar.
 
-|                   Asleep                    |                      Eating a worry                      |                    His reply                    |
-| :-----------------------------------------: | :------------------------------------------------------: | :---------------------------------------------: |
-| ![Asleep on his rug](docs/images/sleep.jpg) | ![Holding the note up to eat it](docs/images/eating.jpg) | ![His handwritten reply](docs/images/reply.jpg) |
+|                   Asleep                    |                  After the word "dragon"                  |                   His reply                    |
+| :-----------------------------------------: | :-------------------------------------------------------: | :--------------------------------------------: |
+| ![Asleep on his rug](docs/images/sleep.jpg) | ![Breathing a heart made of fire](docs/images/dragon.jpg) | ![His note back to you](docs/images/reply.jpg) |
 
 There are secrets too. Try feeding him the word "dragon", tapping his tummy, or visiting in December.
 
