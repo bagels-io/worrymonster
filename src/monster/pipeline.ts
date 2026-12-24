@@ -2,6 +2,7 @@
 // then goes through temporal anti-aliasing, motion blur, bloom and a film curve on its way to the
 // screen. Every step can be left out on a slower device.
 import * as T from "three";
+import { either, real } from "./look";
 import { surfaceShader } from "./surface";
 
 export type Quality = {
@@ -76,7 +77,7 @@ void main() {
   vec3 middle = (low + high) * .5, reach = (high - low) * .5 + 1e-4, off = old - middle, over = abs(off / reach);
   old = middle + off / max(1., max(over.x, max(over.y, over.z)));
   // Sparks and flames change faster than they can be followed.
-  float loose = clamp(m.a - m.z, 0., 1.);
+  float loose = clamp(m.a - ${either("max(0., m.z)", "m.z")}, 0., 1.);
   float share = mix(.09, .4, max(loose, min(1., length(m.xy / texel) / 40.)));
   // Off the edge, or a number that isn't one (which would otherwise stay in the picture for good).
   if (!(dot(old, old) < 1e4)) { old = centre; share = 1.; }
@@ -141,6 +142,35 @@ void main() {
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
     c += texture2D(from, at + vec2(x, y) * texel).rgb * float((2 - abs(x)) * (2 - abs(y))) / 16.;
   gl_FragColor = vec4(c * share, 1.);
+}`;
+// What the lens leaves out of focus: the room, by its distance (kept below zero where he would be 1).
+// Bright lights open into discs, and nothing of him ever smears into what is behind him.
+const lensShader = /* glsl */ `
+varying vec2 at;
+uniform sampler2D from, moved;
+uniform vec2 texel;
+uniform float reach;
+void main() {
+  float own = max(0., -texture2D(moved, at).z) * reach;
+  vec4 sum = vec4(texture2D(from, at).rgb, 1.) * .02;
+  if (texture2D(moved, at).z > .5) own = reach * .3;
+  float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2831853;
+  for (int i = 0; i < 44; i++) {
+    float r = sqrt((float(i) + .5) / 44.), a = float(i) * 2.3999632 + spin * .12;
+    vec2 p = at + vec2(cos(a), sin(a)) * r * max(own, 1.) * texel;
+    float z = texture2D(moved, p).z, theirs = max(0., -z) * reach;
+    float w = (1. - smoothstep(-.02, .12, z)) * clamp(theirs - r * own + 1.5, 0., 1.);
+    sum += vec4(min(texture2D(from, p).rgb, 14.), 1.) * w;
+  }
+  gl_FragColor = vec4(sum.rgb / sum.a, 1.);
+}`;
+const focusShader = /* glsl */ `
+varying vec2 at;
+uniform sampler2D from, blurred, moved;
+uniform float reach;
+void main() {
+  float z = texture2D(moved, at).z;
+  gl_FragColor = vec4(mix(texture2D(from, at).rgb, texture2D(blurred, at).rgb, smoothstep(.4, 2., max(0., -z) * reach)), 1.);
 }`;
 const filmShader = /* glsl */ `
 varying vec2 at;
@@ -213,7 +243,9 @@ export function makePipeline(renderer: T.WebGLRenderer) {
       t.texture.minFilter = t.texture.magFilter = T.NearestFilter;
       return t;
     }),
-    glows = Array.from({ length: 5 }, () => target());
+    glows = Array.from({ length: 5 }, () => target()),
+    soft = target(),
+    focused = target();
 
   const flat = new T.OrthographicCamera(),
     triangle = new T.BufferGeometry(),
@@ -253,6 +285,13 @@ export function makePipeline(renderer: T.WebGLRenderer) {
       fresh: { value: 1 },
     }),
     mirroring = pass(mirrorShader, { now: { value: image }, moved: { value: moved }, texel: pair() }),
+    lens = pass(lensShader, { from: map(), moved: { value: moved }, texel: pair(), reach: { value: 1 } }),
+    focus = pass(focusShader, {
+      from: map(),
+      blurred: { value: soft.texture },
+      moved: { value: moved },
+      reach: { value: 1 },
+    }),
     fastest = pass(fastestShader, { from: map(), texel: pair(), reach: { value: 1 } }),
     down = pass(downShader, { from: map(), texel: pair(), first: { value: 0 } }),
     up = pass(upShader, { from: map(), texel: pair(), share: { value: 1 } }, true),
@@ -281,6 +320,7 @@ export function makePipeline(renderer: T.WebGLRenderer) {
     height = 1;
   const texel = (u: T.IUniform<T.Vector2>, of: { width: number; height: number }) =>
     u.value.set(1 / of.width, 1 / of.height);
+  const lensOn = () => real && deep && quality.bloom > 3;
   const smoothOn = () => quality.smooth && deep;
   return {
     /** What he looks like, small and blurred, a frame ago. */
@@ -301,6 +341,8 @@ export function makePipeline(renderer: T.WebGLRenderer) {
       part(drawn, 1);
       kept.forEach((t) => part(t, 1, smoothOn()));
       part(mirror, 4);
+      part(soft, 2, lensOn());
+      part(focused, 1, lensOn());
       tiles.forEach((t) => part(t, 16, quality.blur && deep));
       glows.forEach((t, i) => part(t, 2 ** (i + 1), i < quality.bloom));
       fresh = true;
@@ -339,6 +381,16 @@ export function makePipeline(renderer: T.WebGLRenderer) {
         picture = to.texture;
       }
       fresh = false;
+      if (lensOn()) {
+        // As wide as the picture is tall, so it looks the same on every screen.
+        const reach = height * 0.02 * cam.zoom;
+        lens.uniforms.from.value = focus.uniforms.from.value = picture;
+        lens.uniforms.reach.value = focus.uniforms.reach.value = reach;
+        texel(lens.uniforms.texel, drawn);
+        lens.draw(soft);
+        focus.draw(focused);
+        picture = focused.texture;
+      }
       const blurring = quality.blur && deep && !still;
       if (blurring) {
         fastest.uniforms.from.value = moved;

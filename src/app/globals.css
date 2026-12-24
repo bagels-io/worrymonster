@@ -64,6 +64,10 @@
       background: linear-gradient(#07102c99, transparent 46%, transparent 70%, #100b22bd);
       z-index: -1;
     }
+    /* On trial: the scene draws this itself, behind him. See src/monster/look.ts. */
+    [data-look="real"] &:before {
+      display: none;
+    }
     header {
       display: flex;
       justify-content: space-between;

@@ -1,6 +1,7 @@
 // The bedroom. It is one picture, but the shader knows where the floor and walls are in it, so his
 // shadow falls across the boards, the varnish reflects him and the far corner sinks into the haze.
 import * as T from "three";
+import { either } from "./look";
 import { motionFragment, motionVertex, pbr, remember, room, sceneLight, view } from "./light";
 
 // The picture, with as much floor again below it.
@@ -42,11 +43,11 @@ const vec = (v: number[]) => `vec${v.length}(${v.map((x) => x.toFixed(4)).join("
 const vertexShader = /* glsl */ `
 uniform mat4 wasView;
 uniform vec4 spread; // the picture's size and middle on the screen, in CSS pixels
-varying vec2 at, css;
+varying vec2 ${either("picture, hung", "at, css")};
 ${motionVertex}
 void main() {
-  at = uv;
-  css = position.xy * spread.xy + spread.zw;
+  ${either("picture", "at")} = uv;
+  ${either("hung", "css")} = position.xy * spread.xy + spread.zw;
   nowAt = projectionMatrix * modelViewMatrix * vec4(position, 1.);
   wasAt = projectionMatrix * wasView * vec4(position, 1.);
   gl_Position = nowAt;
@@ -56,8 +57,9 @@ uniform sampler2D map, glow, materials, surface, mirror;
 uniform vec4 spread, shadow[4]; // x, y, half width, half height
 uniform vec4 strength;
 uniform vec2 screen;
+${either("uniform vec4 lens; // the camera: x, y, zoom, and how far off the picture hangs")}
 uniform float detail, reflects, time;
-varying vec2 at, css;
+${either("varying vec2 picture, hung;", "varying vec2 at, css;")}
 ${motionFragment}
 ${pbr}
 const vec2 SHEET = ${vec([sheet.width, sheet.height])};
@@ -81,11 +83,25 @@ vec3 glowing(vec3 c, float gain) {
 }
 // Him, as seen through a point in the room level with where he sits.
 vec4 him(vec3 p, float blur) {
-  vec2 uv = ((toSheet(p) - .5) * spread.xy + spread.zw) / screen + .5;
+  vec2 uv = ((toSheet(p) - .5) * spread.xy + spread.zw${either(" - lens.xy")}) ${either("* lens.z ")}/ screen + .5;
   if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) return vec4(0.);
   return textureLod(mirror, uv, blur);
 }
+${either(`
+float depthAt(vec2 at) {
+  vec2 px = vec2(at.x, 1. - at.y) * SHEET;
+  return surfaceAt(vec3(0., 1., 0.), vec3((px.x - ${view.x}.) / ${view.f}., (${view.y}. - px.y) / ${view.f}., 1.)).z;
+}`)}
 void main() {
+  ${either(
+    // Near things slide past further than far ones as the camera moves.
+    `vec2 rest = hung, shift, at = picture;
+  for (int i = 0; i < 3; i++) {
+    shift = lens.xy * (SEAT / max(.6, depthAt(at)) - 1. / lens.w);
+    at = clamp(picture + shift / spread.xy, .001, .999);
+  }
+  vec2 css = rest + shift;`,
+  )}
   motion = vec4(travel(), 0., 0.);
   vec2 px = vec2(at.x, 1. - at.y) * SHEET;
   vec3 c = texture2D(map, at).rgb;
@@ -106,6 +122,10 @@ void main() {
 
   vec3 eye = vec3(0., 1., 0.), ray = normalize(vec3((px.x - ${view.x}.) / ${view.f}., (${view.y}. - px.y) / ${view.f}., 1.));
   vec3 p = surfaceAt(eye, ray);
+  ${either(
+    // Out of focus by how far it is from where he sits.
+    "motion.z = -clamp(abs(1. / SEAT - 1. / max(.6, p.z)) * 3.6 - .03, 0., 1.);",
+  )}
   // The paint's own relief catches the lamp as it flickers.
   c *= 1. + clamp(dot(slope, vec2(-.42, -.62)), -.4, .4) * .42 * (1. - is.b) * lamp;
   float warm = smoothstep(.9, 1.8, c.r / max(.004, c.b));
@@ -148,6 +168,11 @@ void main() {
   }
   if (is.b > .01) c += mirrored(reflect(vec3(ray.xy, -ray.z), vec3(.522, 0., .853)), .12) * .05 * is.b;
 
+  ${either(
+    // The lamp lights the rug, and the corners of the room are left to the night.
+    `float pool = distance(p, vec3(.12, .3, SEAT));
+  c *= mix(vec3(1.16, 1.08, 1.), vec3(.50, .56, .74), smoothstep(.35, 2.5, pool) * (1. - .8 * warm) * (1. - is.b));`,
+  )}
   // Air: distance fades towards the night, and moonlight slants in from both windows.
   float far = distance(p, eye);
   c = mix(c, vec3(.034, .05, .115) * mix(1., moon, .6), 1. - exp(-max(0., far - 1.7) * .05));
@@ -159,6 +184,13 @@ void main() {
       * (.8 + .2 * sin(across * 19. + time * .11 + float(i))) * (.85 + .15 * sin(px.y * .021 - time * .17));
   }
   c += vec3(.016, .026, .058) * beams * moon;
+  ${either(
+    // Darker behind the words at the top and the buttons below. The page lays this over him too: here he
+    // and his note stay clear of it.
+    `float up = nowAt.y / nowAt.w * .5 + .5;
+  c = mix(c, vec3(.0021, .0052, .0252), 1. - pow(1. - .6 * clamp((up - .54) / .46, 0., 1.), 2.2));
+  c = mix(c, vec3(.0052, .0033, .016), 1. - pow(1. - .74 * clamp((.3 - up) / .3, 0., 1.), 2.2));`,
+  )}
   gl_FragColor = vec4(c, 1.);
 }`;
 
@@ -181,6 +213,7 @@ export function makeBackdrop(scene: T.Scene) {
     shadow: { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 1, 1)) },
     strength: { value: [0, 0, 0, 0] },
     screen: { value: new T.Vector2(1, 1) },
+    lens: { value: new T.Vector4(0, 0, 1, 1) },
     detail: { value: 0 },
     reflects: { value: 0 },
     time: { value: 0 },

@@ -1,5 +1,6 @@
 // The note he is fed: a sheet with fibres in it, lit by the same lamp and room as he is.
 import * as T from "three";
+import { either } from "./look";
 import { motionFragment, motionVertex, pbr, remember, sceneLight } from "./light";
 
 export function makePaper(map: T.Texture) {
@@ -61,6 +62,10 @@ export function makePaper(map: T.Texture) {
         n = normalize(n - vec3(lean * .16, 0.));
         // Ink lies a little smoother than the paper around it.
         float ink = 1. - smoothstep(.1, .5, c.g);
+        ${either(
+          // Flat in his lamp's light it is as white as the page's own note, so picking it up doesn't show.
+          "c *= mix(vec3(1.08, 1.38, 1.55), vec3(1.), creased);",
+        )}
         c = shade(c * tint, n, .9 - .3 * ink, open, .25, 0.);
         gl_FragColor = vec4(c, opacity * drawn.a);
         motion = vec4(travel(), 0., opacity * drawn.a * .75);
