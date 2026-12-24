@@ -7,6 +7,7 @@ import { Logo } from "@/components/logo";
 import { Share } from "@/components/share";
 import { StartMonster } from "@/components/start-monster";
 import { asset } from "@/lib/asset";
+import { site } from "@/lib/site";
 
 // What the scene draws, fetched before its code arrives.
 const art = ["/img/room", "/img/floor", "/rig/atlas", "/rig/shape", "/rig/aux"] as const;
@@ -83,9 +84,16 @@ export default function Home() {
           <svg viewBox="0 0 242 24" preserveAspectRatio="none" aria-hidden="true">
             <path fill="none" stroke="#e7d3ac" strokeWidth="2.5" d="M0-2Q121 24 242-2" />
           </svg>
+          <a id="repo" href={site.repo} target="_blank" rel="noopener noreferrer" aria-label="See his code on GitHub" />
+          <span className="bubble tip" aria-hidden="true">
+            See his code on GitHub
+          </span>
           <Help />
           <Hints />
           <button id="sound" aria-label="Mute sound" />
+          <span className="bubble tip" aria-hidden="true">
+            Mute sound
+          </span>
           <Share />
         </div>
       </header>

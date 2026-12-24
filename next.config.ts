@@ -21,9 +21,9 @@ const hours = cache("max-age=14400, stale-while-revalidate=604800");
 
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_APP_VERSION: commitCount(), NEXT_PUBLIC_ASSET_VERSIONS: JSON.stringify(assetVersions()) },
-  // The dev server is reached over Tailscale from other devices, not just
-  // localhost; without this Next blocks HMR and /_next/* asset requests.
-  allowedDevOrigins: ["bagels-dev", "bagels-dev.tail594603.ts.net"],
+  // The dev server is reached from other devices, not just localhost; without
+  // this Next blocks HMR and /_next/* asset requests. More hosts go in .env.local.
+  allowedDevOrigins: ["bagels-dev", ...(process.env.DEV_ORIGINS?.split(",").filter(Boolean) ?? [])],
   // Allows the ?v= on the logo.
   images: { localPatterns: [{ pathname: "/img/**" }] },
   cacheComponents: true,

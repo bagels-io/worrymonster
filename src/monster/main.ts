@@ -341,7 +341,9 @@ function volume() {
 $("#sound").onclick = () => {
   muted = !muted;
   volume();
-  $("#sound").setAttribute("aria-label", muted ? "Turn sound on" : "Mute sound");
+  const label = muted ? "Turn sound on" : "Mute sound";
+  $("#sound").setAttribute("aria-label", label);
+  $("#sound + .tip").textContent = label;
   $("#sound").toggleAttribute("data-muted", muted);
 };
 function createRenderer() {

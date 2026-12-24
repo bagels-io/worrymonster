@@ -34,6 +34,9 @@ export function Share() {
   return (
     <>
       <button id="share" aria-label="Share Worry Monster" popoverTarget="shareMenu" />
+      <span className="bubble tip" aria-hidden="true">
+        Share Worry Monster
+      </span>
       <div id="shareMenu" popover="auto" role="group" aria-label="Share Worry Monster">
         {places.map(({ name, href, icon }) => (
           <a key={name} href={href} target="_blank" rel="noopener noreferrer">

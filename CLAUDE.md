@@ -3,8 +3,8 @@
 @AGENTS.md
 
 A monster who eats worries: one illustrated Three.js page, at https://worrymonster.bagels.io.
-Built on the bagels default stack (~/code/switchboard/docs/STACK.md). README.md says what is where, and
-where this site differs from the stack.
+Built on the bagels default stack (~/code/switchboard/docs/STACK.md). docs/DEVELOPMENT.md says what is where,
+and where this site differs from the stack. README.md is the public front page: keep it short and plain.
 Keep versions current: always the latest release of everything within its major (`npm update`,
 and bump exact pins like `next`); the versions in package.json are a floor, never a target. A new
 major is a deliberate step taken across all sites together.
