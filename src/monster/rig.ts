@@ -1,4 +1,3 @@
-import { either } from "./look";
 import { asset } from "@/lib/asset";
 import * as T from "three";
 import { smooth } from "./motion";
@@ -769,7 +768,7 @@ void main() {
 #endif
   dir = normalize(mix(dir, normalize(away + 1e-3), cut * smoothstep(.4, 1.4, abs(hinge)) * smoothstep(-30., 26., behind)));
 #endif
-  float len = root.w${either(" * (1. + .28 * fract(seed * 3.7))")};
+  float len = root.w * (1. + .28 * fract(seed * 3.7));
   float beat = time * (1.5 + seed * .9) + root.x * .017 + root.y * .011;
   vec2 breeze = wind * (.55 + .45 * sin(beat) + .3 * sin(beat * 2.3 + seed * 6.));
   vec2 force = breeze + drag * (.7 + .6 * seed) + vec2(0., .10);
@@ -780,7 +779,7 @@ void main() {
   vec3 ahead = place(p + (tip + 2. * force * len * s) * .06, bulge.x + 9. * s);
   vec2 along = ahead.xy - v.xy;
   vec2 side = normalize(vec2(-along.y, along.x) + 1e-5);
-  float girth = (1.25 + 1.1 * fract(seed * 7.3)) * fineness * (1. - s * .82)${either(" * .86")};
+  float girth = (1.25 + 1.1 * fract(seed * 7.3)) * fineness * (1. - s * .82) * .86;
   v.xy += side * position.x * girth;
   across = position.x;
   // Grown where its root is, so hairs on the outline reach out past it.
@@ -792,7 +791,7 @@ void main() {
   c = vec4(mix(c.rgb * c.a, c2.rgb * c2.a, palm) / max(.004, mix(c.a, c2.a, palm)), max(c.a, c2.a));
 #endif
   vec3 n = face(bulge.yz + dir * vec2(-.18, .18) * s);
-  float shine = ${either(".62 + .50 * fract(seed * 13.7) + .42 * s", ".80 + .40 * fract(seed * 13.7) + .16 * s")};
+  float shine = .62 + .50 * fract(seed * 13.7) + .42 * s;
   vec3 col = c.rgb * shine;
 #ifdef BODY
   vec2 k = (v.xy - chin.xy) / vec2(188., 74. + chin.z);
@@ -813,7 +812,7 @@ void main() {
 #endif
   float r = length(bulge.yz);
   // Strands shade one another towards the root, and shine along their length like hair.
-  col = shade(col, n, .82, mix(${either(".5", ".72")}, 1.04, s), 1., smoothstep(.35, 1.15, r) * (.35 + .65 * s));
+  col = shade(col, n, .82, mix(.5, 1.04, s), 1., smoothstep(.35, 1.15, r) * (.35 + .65 * s));
   col += gleam(c.rgb, along, n, s);
   float a = smoothstep(0., .22, s) * (1. - pow(s, 3.)) * (.62 + .3 * fract(seed * 5.1)) * smoothstep(.3, .8, c.a);
   tint = vec4(col, a);
@@ -874,7 +873,7 @@ void main() {
   vec2 along = ahead.xy - v.xy, side = normalize(vec2(-along.y, along.x) + 1e-5);
   v.xy += side * position.x * (1.25 + 1.1 * fract(seed * 7.3)) * fineness * (1. - s * .82);
   across = position.x;
-  vec3 col = c * (${either(".62 + .50 * fract(seed * 13.7) + .42 * s", ".80 + .40 * fract(seed * 13.7) + .16 * s")}) * mix(.62, 1., smoothstep(-1., -.1, n.y));
+  vec3 col = c * (.62 + .50 * fract(seed * 13.7) + .42 * s) * mix(.62, 1., smoothstep(-1., -.1, n.y));
 #ifdef BODY
   float ao = 1. - .62 * (1. - smoothstep(.55, 1.18, length((v.xy - chin.xy) / vec2(188., 74. + chin.z))));
   ao *= 1. - .86 * seated * (1. - smoothstep(-4., 118., 891. - root.y)) * (1. - .35 * smoothstep(110., 200., abs(root.x - 512.)));
@@ -885,7 +884,7 @@ void main() {
   col = sheltered(col, v);
 #endif
   float rim = (1. - smoothstep(.05, .6, abs(n.z))) * (.35 + .65 * s);
-  col = shade(col, normalize(n + vec3(0., 0., .6)), .82, mix(${either(".5", ".72")}, 1.04, s), 1., rim);
+  col = shade(col, normalize(n + vec3(0., 0., .6)), .82, mix(.5, 1.04, s), 1., rim);
   col += gleam(c, along, n, s);
   tint = vec4(col, smoothstep(0., .22, s) * (1. - pow(s, 3.)) * (.62 + .3 * fract(seed * 5.1)) * smoothstep(.35, .7, grown));
   nowAt = projectionMatrix * modelViewMatrix * vec4(v, 1.);

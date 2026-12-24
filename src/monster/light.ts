@@ -2,7 +2,6 @@
 // to a simple model of the room, which gives a high dynamic range panorama seen from the rug: soft
 // light and reflections for every object come out of that one image.
 import * as T from "three";
-import { either, real } from "./look";
 
 export type RGB = [number, number, number];
 
@@ -227,7 +226,7 @@ export const pbr = /* glsl */ `
 uniform sampler2D env;
 uniform vec3 sh[9];
 uniform float lamp, moon;
-const vec3 KEY = vec3(${(real ? [0.64, 0.5, 0.583] : keyLight).join(", ")});
+const vec3 KEY = vec3(.64, .5, .583);
 vec3 linear(vec3 c) { return pow(max(c, 0.), vec3(2.2)); }
 vec3 irradiance(vec3 n) {
   return max(vec3(0.), sh[0] * .282095 + sh[1] * .488603 * n.y + sh[2] * .488603 * n.z + sh[3] * .488603 * n.x
@@ -254,20 +253,17 @@ float highlight(vec3 n, vec3 l, float rough, float f0) {
 // fuzz: 0 is a hard surface, 1 a deep coat that light sinks into and wraps around.
 // edge: how thin the coat is here, so how much light comes through from behind.
 vec3 shade(vec3 albedo, vec3 n, float rough, float ao, float fuzz, float edge) {
-  float wrap = ${either(".36", ".5")} * fuzz, facing = clamp((dot(n, KEY) + wrap) / (1. + wrap), 0., 1.);
-  ${either(
-    // Less light from everywhere and more from the lamp, so his roundness shows.
-    `vec3 col = albedo * (irradiance(n) * vec3(.50, .52, .66) * ao * ao + vec3(1.72, 1.28, .98) * mix(facing, facing * facing * 1.15, fuzz) * lamp * mix(1., ao, .7));
+  float wrap = .36 * fuzz, facing = clamp((dot(n, KEY) + wrap) / (1. + wrap), 0., 1.);
+  // Less light from everywhere and more from the lamp, so his roundness shows.
+  vec3 col = albedo * (irradiance(n) * vec3(.50, .52, .66) * ao * ao + vec3(1.72, 1.28, .98) * mix(facing, facing * facing * 1.15, fuzz) * lamp * mix(1., ao, .7));
   // Light bounced up off the warm rug.
-  col += albedo * vec3(.15, .07, .07) * max(0., -n.y) * ao * lamp;`,
-    `vec3 col = albedo * (irradiance(n) * ao + vec3(.9, .72, .62) * mix(facing, facing * facing * 1.12, fuzz) * lamp * mix(1., ao, .5));`,
-  )}
+  col += albedo * vec3(.15, .07, .07) * max(0., -n.y) * ao * lamp;
   vec2 k = split(rough, max(n.z, 0.));
   col += mirrored(reflect(vec3(0., 0., -1.), n), rough) * (.04 * k.x + k.y) * ao * (1. - .75 * fuzz);
   col += vec3(1.3, 1., .76) * highlight(n, KEY, rough, .04) * lamp * ao * (1. - .6 * fuzz);
   float back = edge * edge;
-  col += (albedo * .55 + .07) * vec3(.42, .58, 1.) * back * smoothstep(-.15, .75, dot(n.xy, vec2(-.62, .78))) * ${either("3.2", "1.15")} * moon;
-  col += (albedo * .75 + .035) * vec3(1., .52, .24) * back * smoothstep(.05, .85, dot(n.xy, vec2(.95, -.05))) * ${either("1.3", ".55")} * lamp;
+  col += (albedo * .55 + .07) * vec3(.42, .58, 1.) * back * smoothstep(-.15, .75, dot(n.xy, vec2(-.62, .78))) * 3.2 * moon;
+  col += (albedo * .75 + .035) * vec3(1., .52, .24) * back * smoothstep(.05, .85, dot(n.xy, vec2(.95, -.05))) * 1.3 * lamp;
   return col;
 }`;
 

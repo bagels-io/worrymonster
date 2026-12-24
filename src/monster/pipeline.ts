@@ -2,7 +2,6 @@
 // then goes through temporal anti-aliasing, motion blur, bloom and a film curve on its way to the
 // screen. Every step can be left out on a slower device.
 import * as T from "three";
-import { either, real } from "./look";
 import { surfaceShader } from "./surface";
 
 export type Quality = {
@@ -77,7 +76,7 @@ void main() {
   vec3 middle = (low + high) * .5, reach = (high - low) * .5 + 1e-4, off = old - middle, over = abs(off / reach);
   old = middle + off / max(1., max(over.x, max(over.y, over.z)));
   // Sparks and flames change faster than they can be followed.
-  float loose = clamp(m.a - ${either("max(0., m.z)", "m.z")}, 0., 1.);
+  float loose = clamp(m.a - max(0., m.z), 0., 1.);
   float share = mix(.09, .4, max(loose, min(1., length(m.xy / texel) / 40.)));
   // Off the edge, or a number that isn't one (which would otherwise stay in the picture for good).
   if (!(dot(old, old) < 1e4)) { old = centre; share = 1.; }
@@ -320,7 +319,7 @@ export function makePipeline(renderer: T.WebGLRenderer) {
     height = 1;
   const texel = (u: T.IUniform<T.Vector2>, of: { width: number; height: number }) =>
     u.value.set(1 / of.width, 1 / of.height);
-  const lensOn = () => real && deep && quality.bloom > 3;
+  const lensOn = () => deep && quality.bloom > 3;
   const smoothOn = () => quality.smooth && deep;
   return {
     /** What he looks like, small and blurred, a frame ago. */

@@ -96,21 +96,6 @@ test("wake him, get real help for a serious worry, and feed him an everyday one"
   await expect(page.locator("#pet")).not.toHaveAttribute("data-moved");
 });
 
-test("the new look can be tried without adding to the count", async ({ page }) => {
-  const sent: string[] = [];
-  page.on("request", (r) => r.method() === "POST" && sent.push(new URL(r.url()).pathname));
-  // Quicker to draw.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/demo");
-  await expect(page.locator("#badge")).not.toHaveAttribute("data-waiting");
-  await page.click("#wake");
-  await page.fill("textarea", "tomorrow");
-  await page.click("#feed");
-  await expect(page.locator("#reply")).toHaveAttribute("data-said");
-  await noSidewaysScroll(page);
-  expect(sent).toEqual([]);
-});
-
 test("a magic word sets off a show, and things in his room can be tapped", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#badge")).not.toHaveAttribute("data-waiting");

@@ -1,6 +1,6 @@
 // Film him: the page's own scene, one exact frame at a time, with a list of every sound it made.
 //
-//   node scripts/film.mjs <url of /demo> <folder> [--stills 1,4.5,9] [--from 0 --to 5] [--size 1280x720]
+//   node scripts/film.mjs <url> <folder> [--stills 1,4.5,9] [--from 0 --to 5] [--size 1280x720]
 //     [--scale 1.5] [--seed 7]
 //
 // Time in the page is ours, and so is chance: the same second is the same picture on every run. Without
@@ -111,7 +111,12 @@ function takeOver(seed) {
 
 const browser = await launch();
 try {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+  const page = await browser.newPage({
+    viewport: { width, height },
+    deviceScaleFactor: scale,
+    // Its requests would slip past the made-up total below.
+    serviceWorkers: "block",
+  });
   page.setDefaultTimeout(120_000);
   page.on("pageerror", (err) => console.error("page error:", err.message));
   page.on("console", (m) => m.type() === "error" && console.error("console error:", m.text()));

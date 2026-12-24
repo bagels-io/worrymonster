@@ -28,8 +28,7 @@ Use HTTPS for microphone access outside localhost.
 | `art/`                              | Full-quality originals of the art, and the scripts that turn them into his moving parts.                             |
 | `public/`                           | Art, his moving parts (`rig/`), sounds and the speech model.                                                         |
 | `scripts/`                          | Starting a browser, for screenshots or your own scripts, so that runs take turns.                                    |
-| `scripts/film*.mjs`                 | A short film of him, drawn frame by frame from `/demo`, with its sound.                                              |
-| `src/app/demo/`                     | A new look on trial: the same page inside `data-look="real"`. `src/monster/look.ts` switches on it.                  |
+| `scripts/film*.mjs`                 | A short film of him, drawn frame by frame from the page, with its sound.                                             |
 | `tests/unit/`, `tests/e2e/`         | Vitest and Playwright.                                                                                               |
 | `deploy.sh`, `ecosystem.config.cjs` | Production: deploy.bagels.io builds each push in ~/worrymonster-releases, then PM2 switches to it.                   |
 

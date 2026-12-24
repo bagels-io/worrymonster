@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Where the new look was tried out, for anyone who kept the link.
+  redirects: async () => [{ source: "/demo", destination: "/", permanent: false }],
   headers: async () => [
     { source: "/img/:file*", headers: hours },
     { source: "/rig/:file*", headers: hours },

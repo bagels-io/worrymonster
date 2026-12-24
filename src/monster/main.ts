@@ -10,13 +10,13 @@ import { makeFx } from "./fx";
 import hellos from "./hellos.json";
 import type { Prop } from "./idle";
 import { lightRoom, setMood } from "./light";
-import { real, studio } from "./look";
 import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
 import { makeMonster, type State } from "./monster";
 import { approach, babble, clamp, mix, mouthTrack, smooth, wordTimes, type Track } from "./motion";
 import { levels, makeMusic } from "./music";
 import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
+import { studio } from "./studio";
 import { makePipeline, grades } from "./pipeline";
 import { makePaper } from "./paper";
 import { makeEar } from "./pulse";
@@ -628,7 +628,7 @@ $("#feed").onclick = () => {
     r = scrap.getBoundingClientRect(),
     { offsetWidth: width, offsetHeight: height } = scrap;
   origin = H / 2 - r.y - r.height / 2;
-  if (real) aside = r.x + r.width / 2 - W / 2;
+  aside = r.x + r.width / 2 - W / 2;
   const cloth = makeSheet(width, height, Math.min(72, size * 0.23)),
     shape = new T.PlaneGeometry(1, 1, cloth.cols - 1, cloth.rows - 1),
     attribute = (name: string, array: Float32Array, size: number) =>
@@ -706,8 +706,7 @@ function land() {
     localStorage.setItem("eaten", String(n));
   } catch {}
   if (total !== null) updateCount(total + 1);
-  // Trying out a look feeds nobody: everyone's total stays as it is.
-  if (!real) syncCount("POST");
+  syncCount("POST");
 }
 function finish() {
   if (!landed) land();
@@ -1068,7 +1067,7 @@ function drawFrame(ms: number) {
   // The rug centre sits 86% down the original room. Project it to the seat.
   const depth = 1 + 500 / cam.position.z;
   const roomHeight = (H / 2 - base + 14) / 0.86;
-  bg.scale.set(Math.max(W + (real ? 90 : 32), (roomHeight * 16) / 9) * depth, roomHeight * 2 * depth, 1);
+  bg.scale.set(Math.max(W + 90, (roomHeight * 16) / 9) * depth, roomHeight * 2 * depth, 1);
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
   const scenery = backdrop.uniforms;
   scenery.spread.value.set(bg.scale.x / depth, bg.scale.y / depth, 0, bg.position.y / depth);
@@ -1079,15 +1078,13 @@ function drawFrame(ms: number) {
   const shake = still || u < 3.7 ? 0 : 6 * Math.exp(-(u - 3.7) * 6) + roaring;
   cam.position.x = shake * Math.sin(t * 71);
   cam.position.y = shake * Math.cos(t * 83);
-  if (real) {
-    // Only a film moves the camera: on the page the room keeps still, and he alone follows the pointer.
-    const aim = studio.aim?.(t) ?? { x: 0, y: 0, zoom: 1 };
-    cam.position.x += aim.x;
-    cam.position.y += aim.y;
-    cam.zoom = aim.zoom;
-    cam.updateProjectionMatrix();
-    scenery.lens.value.set(cam.position.x, cam.position.y, cam.zoom, depth);
-  }
+  // Only a film moves the camera: on the page the room keeps still, and he alone follows the pointer.
+  const aim = studio.aim?.(t) ?? { x: 0, y: 0, zoom: 1 };
+  cam.position.x += aim.x;
+  cam.position.y += aim.y;
+  cam.zoom = aim.zoom;
+  cam.updateProjectionMatrix();
+  scenery.lens.value.set(cam.position.x, cam.position.y, cam.zoom, depth);
   if (paper) {
     if (u >= throwTime.end) tossPaper(paper);
     else foldPaper(paper, { u, f: thrown, still, trackX, trackY, mouth });
@@ -1236,7 +1233,7 @@ async function startApp() {
   // Hidden, not removed: React put it there.
   loading.hidden = true;
   if (state === "sleep") music.play("sleep");
-  if (!real) startOffline();
+  startOffline();
   // Fast screens (120Hz and up) gain nothing here but a warm phone.
   let drawn = 0;
   renderer.setAnimationLoop((ms) => {
