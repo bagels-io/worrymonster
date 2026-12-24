@@ -4,9 +4,10 @@
 // this process ends. On a machine without flock or the folder, nothing waits.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 
-export const LOCK_FILE = "/home/ploi/tools/state/worrymonster-browser.lock";
+export const LOCK_FILE = path.join(homedir(), "tools/state/worrymonster-browser.lock");
 const GIVE_UP_MS = 20 * 60_000;
 // Tells processes started by the holder (Playwright's workers, say) that it is already their turn.
 const HELD = "WORRYMONSTER_BROWSER_TURN";

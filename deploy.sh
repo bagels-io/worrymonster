@@ -5,8 +5,8 @@
 # Each deploy is built in its own release folder (~/worrymonster-releases/<time>-<commit>) while
 # the running app keeps serving the previous one; then ~/worrymonster-current is pointed at the
 # new release and pm2 restarts the app from there. Building in place swapped node_modules and .next
-# under the live server, so pages opened during a deploy failed (card #749; same setup as
-# amazontoshopify, zilchcrm and botcaller). A failed build leaves the live site untouched.
+# under the live server, so pages opened during a deploy failed (card #749).
+# A failed build leaves the live site untouched.
 #
 # The site folder (~/worrymonster.bagels.io) stays the git checkout and holds what every release
 # shares, linked into each one: data/ (the SQLite database) and .env, if there is one.
