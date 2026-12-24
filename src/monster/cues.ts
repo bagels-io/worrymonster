@@ -95,6 +95,10 @@ export const cues: Record<Exclude<Gesture, "snuff">, readonly SoundCue[]> = {
   ],
   dance: [
     [0.6, "steps", 0.4],
+    [5.5, "plop", 0.7],
+  ],
+  disco: [
+    [0.6, "steps", 0.4],
     [3.7, "plop", 0.7],
   ],
   peekaboo: [[1.85, "cheer", 0.6, 1.08]],

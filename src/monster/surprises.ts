@@ -51,6 +51,19 @@ export function toss(u: number) {
   return 0.5 + 0.12 * x + 3.52 * x ** 3;
 }
 
+// Everything holds its breath just before the gulp: the music stops and the lamps sink, from 0 to 1.
+export const gulpTime = 1.3;
+export const hush = { start: gulpTime - 0.3, down: gulpTime - 0.2, end: gulpTime - 0.02 };
+export const hushed = (u: number) => smooth((u - hush.start) / 0.14) * (1 - smooth((u - hush.end) / 0.3));
+
+// As the total goes up, one ring of light goes out from the jar. reach: how far it has come, 1 being right
+// across the screen, bright: from 0 to 1, by the seconds since the worry landed.
+export const rippleTime = 1.7;
+export function ripple(age: number) {
+  const f = clamp(age / rippleTime);
+  return { reach: 1.15 * (1 - (1 - f) ** 1.6), bright: age < 0 ? 0 : smooth(age / 0.2) * (1 - f) ** 1.1 };
+}
+
 // The scrap that is left of a worry flies from his mouth over the rim of the jar and drops in. p: 0 to 1,
 // the points are in screen pixels.
 export type Spot = { x: number; y: number };

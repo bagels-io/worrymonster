@@ -20,6 +20,8 @@ export type Stage = {
   nose: Point;
   horns: [Point, Point];
   ears: [Point, Point];
+  /** The pulse of the music, from 0 to 1 (see pulse.ts). */
+  pulse: number;
   /** Whether he can play his part, or is still busy eating, reading or listening. */
   free: boolean;
 };
@@ -64,7 +66,7 @@ export const showLength: Record<Show, number> = {
 const parts: Record<Show, { name: Gesture; after: number; loop?: boolean }> = {
   dragon: { name: "roar", after: 0.7 },
   boo: { name: "startle", after: 1.4 },
-  disco: { name: "dance", after: 0.4, loop: true },
+  disco: { name: "disco", after: 0.4, loop: true },
   party: { name: "cheer", after: 1.2 },
   bubbles: { name: "bubble", after: 0.8 },
   rainbow: { name: "cheer", after: 2.2 },
@@ -474,7 +476,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         }),
       );
     },
-    disco({ W, H, size, base }, age, k) {
+    disco({ W, H, size, base, pulse }, age, k) {
       fx.dim(1 - 0.56 * k, 1 - 0.6 * k, 1 - 0.42 * k);
       const s = Math.min(size * 0.27, 96),
         down = smooth(age / 1.3) * k;
@@ -485,10 +487,15 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         alpha: 0.7,
         behind: true,
       });
-      fx.put("glow", x, y, s * 2.7, s * 2.7, { color: [0.7, 0.75, 1], alpha: 0.35 * k, light: 1, behind: true });
+      fx.put("glow", x, y, s * 2.7, s * 2.7, {
+        color: [0.7, 0.75, 1],
+        alpha: (0.25 + 0.22 * pulse) * k,
+        light: 1,
+        behind: true,
+      });
       fx.put("ball", x, y, s, s, { behind: true });
-      fx.disco(x, y, Math.max(size, H * 0.42), 0.95 * k);
-      // Two slow coloured lamps, far below the speed that could trouble anyone.
+      fx.disco(x, y, Math.max(size, H * 0.42), (0.82 + 0.26 * pulse) * k);
+      // Two slow coloured lamps, and a soft swell on the beat (two a second): far below the speed that could trouble anyone.
       const h = age * 0.9;
       fx.light(-size * 0.7, base + size * 0.5, size * 1.1, [0.6 + 0.4 * Math.sin(h), 0.3, 0.9], 0.55 * k);
       fx.light(size * 0.7, base + size * 0.5, size * 1.1, [0.95, 0.5, 0.35 + 0.4 * Math.sin(h + 2)], 0.55 * k);

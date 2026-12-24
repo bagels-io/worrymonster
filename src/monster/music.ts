@@ -5,15 +5,17 @@ export const tunes = {
   sleep: { from: 5, to: 45 },
   awake: { from: 26.4, to: 84 },
 } as const;
+/** His theme in seconds: how far apart its beats are, and where the first one falls. The loop is 96 beats exactly. */
+export const theme = { beat: 0.6, first: 0.035 };
 export type Tune = keyof typeof tunes;
 /** Under everything else; under his voice; and out of the way of a show with a tune of its own. */
 export const levels = { normal: 0.17, talking: 0.1, show: 0.012 };
 
-export function makeMusic(ctx: AudioContext, out: AudioNode) {
+export function makeMusic(ctx: AudioContext, out: AudioNode, ear: AudioNode) {
   const buffers: Partial<Record<Tune, AudioBuffer>> = {};
   let wanted: Tune | null = null,
     level: number = levels.normal,
-    now: { tune: Tune; source: AudioBufferSourceNode; gain: GainNode } | null = null;
+    now: { tune: Tune; source: AudioBufferSourceNode; gain: GainNode; began: number } | null = null;
   function follow() {
     if (!wanted || now?.tune === wanted) return;
     const buffer = buffers[wanted];
@@ -35,8 +37,10 @@ export function makeMusic(ctx: AudioContext, out: AudioNode) {
     gain.gain.setValueAtTime(0, at);
     gain.gain.setTargetAtTime(level, at, 0.35);
     source.connect(gain).connect(out);
-    source.start();
-    now = { tune: wanted, source, gain };
+    // At its full volume, however softly it is playing.
+    source.connect(ear);
+    source.start(at);
+    now = { tune: wanted, source, gain, began: at };
   }
   return {
     async load(tune: Tune) {
@@ -51,6 +55,11 @@ export function makeMusic(ctx: AudioContext, out: AudioNode) {
     play(tune: Tune) {
       wanted = tune;
       follow();
+    },
+    /** How many beats of his theme have been heard, or null while there is no beat to keep to. */
+    beat() {
+      if (now?.tune !== "awake" || ctx.state !== "running") return null;
+      return (ctx.currentTime - (ctx.outputLatency || 0) - now.began - theme.first) / theme.beat;
     },
     volume(next: number) {
       if (next === level) return;

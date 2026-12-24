@@ -230,7 +230,8 @@ test("he turns on his own two feet: one stays put on the rug while the other ste
 test("every time he sits down he bends his knees first and then lands with a bounce", () => {
   for (const [name, from, rate] of [
     ["stand", 2.88, 1],
-    ["dance", 3, 1.1],
+    ["dance", 4.8, 1.1],
+    ["disco", 3, 1.1],
     ["twirl", 7, 1],
   ] as const) {
     const p = (t: number) => gesture(name, from + t / rate);

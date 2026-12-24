@@ -1,5 +1,6 @@
 import { pulse, shuffleBag } from "./surprises";
 import { hold, mix, smooth } from "./motion";
+import { theme } from "./music";
 export const gestures = [
   "twirl",
   "stand",
@@ -24,7 +25,17 @@ export const gestures = [
   "peekaboo",
 ] as const;
 // His part in the shows (see shows.ts). He never does these by himself.
-export const acts = ["roar", "startle", "cheer", "float", "catch", "hug", "snuff"] as const;
+export const acts = ["disco", "roar", "startle", "cheer", "float", "catch", "hug", "snuff"] as const;
+/** Moves that keep time with his theme. */
+export const inTime: readonly (string | null)[] = ["dance", "hum"];
+// His weight takes a moment to follow, so he starts each move this much before the beat it lands on.
+const LEAD = 0.1;
+/** How long to wait before starting one of those, so that he comes down on the beat. `beat` counts them as they are heard. */
+export function beatWait(beat: number | null) {
+  if (beat === null) return 0;
+  const early = 0.5 - LEAD / theme.beat - beat;
+  return (early - Math.floor(early)) * theme.beat;
+}
 export type Gesture = (typeof gestures)[number] | (typeof acts)[number] | "tip" | "stretch" | "curious" | "wave";
 export type Spot = "base" | "mouth" | "nose" | "hornL" | "hornR";
 export type Prop = {
@@ -109,7 +120,7 @@ const rest = () => ({
   props: [] as Prop[],
 });
 /** How long a routine takes, in seconds. */
-export const lasts = (name: Gesture | null) => (name === "twirl" ? 8.2 : 4);
+export const lasts = (name: Gesture | null) => (name === "twirl" ? 8.2 : name === "dance" ? 5.8 : 4);
 // From 0 to 1 at a steady pace, easing in and out over `ease` seconds.
 function glide(t: number, from: number, to: number, ease: number) {
   const x = Math.min(to - from, Math.max(0, t - from)),
@@ -437,11 +448,11 @@ export function gesture(name: Gesture | null, t: number) {
     }
     case "hum": {
       const k = hold(t, 0.05, 3, 0.4),
-        beat = Math.sin(t * 6.6);
+        beat = Math.sin((t * Math.PI) / theme.beat);
       p.tilt = 0.14 * beat * k;
       p.lean = -13 * beat * k;
       p.lift = 5 * Math.abs(beat) * k;
-      p.squash = 0.018 * Math.cos(t * 13.2) * k;
+      p.squash = 0.018 * Math.cos((t * 2 * Math.PI) / theme.beat) * k;
       p.armL = k * (0.28 + 0.2 * beat);
       p.armR = k * (0.28 - 0.2 * beat);
       p.toesL = 0.5 * k * Math.max(0, beat);
@@ -661,29 +672,33 @@ export function gesture(name: Gesture | null, t: number) {
       }
       break;
     }
-    case "dance": {
-      // Up on his feet. The middle two seconds are four beats that can go round and round.
+    case "dance":
+    case "disco": {
+      // Up on his feet, down on one foot or the other on every beat. The disco has a faster tune, and the
+      // middle two seconds of that one are four beats that can go round and round.
       const push = wave(0, 0.9),
-        k = hold(t, 0.55, 3.4, 0.42),
-        side = Math.sin(t * 2 * Math.PI),
-        swing = Math.sin(t * Math.PI);
+        end = lasts(name) - 1,
+        k = hold(t, 0.55, end + 0.4, 0.42),
+        beats = t / (name === "disco" ? 0.5 : theme.beat),
+        side = Math.sin(beats * Math.PI),
+        swing = Math.sin((beats * Math.PI) / 2);
       p.brace = push;
       p.stand = smooth(t, 0.4, 0.95);
       p.step = side * k;
       p.lean = 21 * side * k;
       p.tilt = -0.11 * side * k;
       p.turn = 0.14 * swing * k;
-      p.squash = 0.04 * Math.cos(t * 4 * Math.PI) * k - 0.06 * push;
-      p.lift = 6 * Math.cos(t * 4 * Math.PI) * k - 20 * push;
+      p.squash = 0.04 * Math.cos(beats * 2 * Math.PI) * k - 0.06 * push;
+      p.lift = 6 * Math.cos(beats * 2 * Math.PI) * k - 20 * push;
       p.armL = (0.72 + 0.75 * side + 0.35 * swing) * k;
       p.armR = (0.72 - 0.75 * side - 0.35 * swing) * k;
       p.curl = 0.3 * k;
       p.smile = 0.45 * k;
       p.jaw = 0.3 * k * (0.6 + 0.4 * side);
-      p.joy = p.lids = hold(t, 0.6, 3.4, 0.3);
+      p.joy = p.lids = hold(t, 0.6, end + 0.4, 0.3);
       p.earL = 0.5 * side * k;
       p.earR = -0.5 * side * k;
-      sitDown(p, (t - 3) * 1.1);
+      sitDown(p, (t - end) * 1.1);
       break;
     }
     case "peekaboo": {

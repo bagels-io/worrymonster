@@ -601,6 +601,7 @@ uniform vec3 ambient;
 uniform vec4 lamp[${lamps}];
 uniform vec3 color[${lamps}];
 uniform vec4 disco;
+uniform vec4 ripple;
 uniform vec2 view;
 uniform float time;
 varying vec2 at;
@@ -622,6 +623,12 @@ void main(){
     float pick=fract(sin(dot(cell,vec2(41.3,289.1)))*45758.5);
     vec2 q=(vec2(fract(lon),fract(lat))-.5)*vec2(1.,.92);
     l+=hue(pick)*smoothstep(.36,.12,length(q))*step(.36,pick)*disco.w;
+  }
+  if(ripple.w>0.){
+    // Quick to arrive and slower to go, like a swell passing.
+    float d=(distance(at,ripple.xy)-ripple.z)/(length(view)*.075);
+    d*=d>0.?1.:.4;
+    l+=vec3(1.,.8,.48)*exp(-d*d)*ripple.w;
   }
   gl_FragColor=vec4(pow(clamp(l,0.,2.),vec3(2.2))*.5,1.);
   motion=vec4(.5);
@@ -692,6 +699,7 @@ export function makeFx(scene: T.Scene) {
     lamp: uniforms.fires,
     color: uniforms.fireTint,
     disco: { value: new T.Vector4() },
+    ripple: { value: new T.Vector4() },
     time: uniforms.time,
     view: uniforms.view,
   };
@@ -768,6 +776,10 @@ export function makeFx(scene: T.Scene) {
     /** A mirror ball's spots: where it hangs, how far they spread and how bright they are. */
     disco(x: number, y: number, spread: number, strength: number) {
       room.disco.value.set(x, y, spread, strength * share);
+    },
+    /** A ring of light on its way out from a point, for this frame only: how far it has come, and how bright it is. */
+    ripple(x: number, y: number, radius: number, strength: number) {
+      room.ripple.value.set(x, y, radius, strength);
     },
     get busy() {
       return live.length > 0;
@@ -853,7 +865,10 @@ export function makeFx(scene: T.Scene) {
       front.used = back.used = 0;
       const { x, y, z } = room.ambient.value;
       lighting.visible =
-        lit > 0 || room.disco.value.w > 0 || Math.max(...[x, y, z].map((v) => Math.abs(v - 1))) > 0.004;
+        lit > 0 ||
+        room.disco.value.w > 0 ||
+        room.ripple.value.w > 0 ||
+        Math.max(...[x, y, z].map((v) => Math.abs(v - 1))) > 0.004;
       for (let i = lit; i < lamps; i++) room.lamp.value[i].w = 0;
       lit = 0;
     },
