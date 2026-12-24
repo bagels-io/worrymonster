@@ -30,12 +30,12 @@ for (const [i, s] of sounds.entries()) {
     const next = music[tune + 1],
       until = next ? next.at + 2 : duration;
     const ducked = voices.map((v) => `between(t+${from},${v.at},${v.at + 3})`).join("+") || "0";
-    chain += `,atrim=0:${until - from},volume='if(${ducked},.13,.22)':eval=frame,afade=t=in:d=.8,afade=t=out:st=${until - from - 2}:d=2`;
+    chain += `,atrim=0:${until - from},volume='if(${ducked},.13,.22)':eval=frame,afade=t=in:d=0.8,afade=t=out:st=${until - from - 2}:d=2`;
   } else chain += `,volume=${s.gain}`;
   filters.push(`${chain},adelay=${Math.round(from * 1000)}:all=1[a${i}]`);
 }
 filters.push(
-  `${sounds.map((_, i) => `[a${i}]`).join("")}amix=inputs=${sounds.length}:normalize=0:duration=longest,apad,atrim=0:${duration},loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st=${duration - 1.2}:d=1.2[mix]`,
+  `${sounds.map((_, i) => `[a${i}]`).join("")}amix=inputs=${sounds.length}:normalize=0:duration=longest,apad,atrim=0:${duration},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=192000,volume=1.18,alimiter=limit=0.76:level=0,aresample=48000,afade=t=out:st=${duration - 1.2}:d=1.2[mix]`,
 );
 const { status } = spawnSync(
   ffmpeg,
