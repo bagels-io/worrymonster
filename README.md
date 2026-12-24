@@ -64,6 +64,10 @@ npm run dev -- -p 3301
 
 Then open http://localhost:3301.
 
+## Licence
+
+[MIT](LICENSE): the code, pictures, voice, sounds and music are all free to use, change and share, as long as you keep the licence notice. The things listed below have their own licences.
+
 ## Credits
 
 - Speech recognition: [vosk-browser](https://github.com/ccoreilly/vosk-browser) and the Vosk small English US model (Apache 2.0)
