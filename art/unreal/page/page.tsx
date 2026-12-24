@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-// A mockup for task card 711: the same visit with a realistic monster. Not on the site: the README says how to bring it back.
+// A mockup for task card 711: the same visit with a realistic monster. Not on the site: docs/DEVELOPMENT.md says how to bring it back.
 export default function Unreal() {
   return <RealisticMonster />;
 }
