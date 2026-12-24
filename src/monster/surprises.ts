@@ -58,10 +58,10 @@ export const hushed = (u: number) => smooth((u - hush.start) / 0.14) * (1 - smoo
 
 // As the total goes up, one ring of light goes out from the jar. reach: how far it has come, 1 being right
 // across the screen, bright: from 0 to 1, by the seconds since the worry landed.
-export const rippleTime = 1.7;
+export const rippleTime = 2;
 export function ripple(age: number) {
   const f = clamp(age / rippleTime);
-  return { reach: 1.15 * (1 - (1 - f) ** 1.6), bright: age < 0 ? 0 : smooth(age / 0.2) * (1 - f) ** 1.1 };
+  return { reach: 1.15 * (1 - (1 - f) ** 1.4), bright: age < 0 ? 0 : smooth(age / 0.2) * (1 - f) ** 0.9 };
 }
 
 // The scrap that is left of a worry flies from his mouth over the rim of the jar and drops in. p: 0 to 1,

@@ -692,6 +692,8 @@ function carry(p: number) {
 function land() {
   landed = true;
   landedAt = performance.now() / 1000;
+  const { x, y, width, height } = jar.getBoundingClientRect();
+  jarAt = { x: x + width / 2 - W / 2, y: H / 2 - y - height / 2 };
   badge.dataset.jar = "landed";
   if (!reduced.matches) foley.play("ting", 0.3);
   n++;
@@ -1125,11 +1127,7 @@ function drawFrame(ms: number) {
     shows.playing === "disco" || shows.playing === "party" ? levels.show : talking ? levels.talking : levels.normal,
   );
   const ring = ripple(still ? -1 : t - landedAt);
-  if (ring.bright > 0 && t - landedAt < 0.1) {
-    const { x, y, width, height } = jar.getBoundingClientRect();
-    jarAt = { x: x + width / 2 - W / 2, y: H / 2 - y - height / 2 };
-  }
-  fx.ripple(jarAt.x, jarAt.y, ring.reach * Math.hypot(W, H), 0.42 * ring.bright);
+  fx.ripple(jarAt.x, jarAt.y, ring.reach * Math.hypot(W, H), 0.6 * ring.bright);
   fx.frame(t, dt, W, H, cam.position.x, cam.position.y);
   decorate({ t, u, still, phase, guest, props: props.filter((p) => !p.at && !inFx.has(p.symbol)), mouth });
   mood = updateRoom({
