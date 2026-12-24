@@ -382,8 +382,8 @@ export function makePipeline(renderer: T.WebGLRenderer) {
       }
       fresh = false;
       if (lensOn()) {
-        // As wide as the picture is tall, so it looks the same on every screen.
-        const reach = height * 0.02 * cam.zoom;
+        // A hint of depth, with the room still crisp. In step with the picture's height, to look the same on every screen.
+        const reach = height * 0.004 * cam.zoom;
         lens.uniforms.from.value = focus.uniforms.from.value = picture;
         lens.uniforms.reach.value = focus.uniforms.reach.value = reach;
         texel(lens.uniforms.texel, drawn);

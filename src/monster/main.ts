@@ -721,7 +721,6 @@ let placed = "",
   size = 0,
   last = 0,
   mood = { lamp: 1, moon: 1 };
-const glide = { x: 0, y: 0 };
 
 // Loose things in the air. Positions are in body lengths from the seat.
 type Air = {
@@ -1057,15 +1056,8 @@ function drawFrame(ms: number) {
   cam.position.x = shake * Math.sin(t * 71);
   cam.position.y = shake * Math.cos(t * 83);
   if (real) {
-    // Held by hand: never quite still, and it leans a little towards the pointer.
-    const by = Math.min(W, 1100);
-    glide.x = approach(glide.x, X * by * 0.05, 2.2, dt);
-    glide.y = approach(glide.y, -Y * by * 0.02, 2.2, dt);
-    const aim = studio.aim?.(t) ?? {
-      x: still ? 0 : glide.x + by * 0.005 * Math.sin(t * 0.31),
-      y: still ? 0 : glide.y + by * 0.003 * Math.sin(t * 0.43 + 1),
-      zoom: 1,
-    };
+    // Only a film moves the camera: on the page the room keeps still, and he alone follows the pointer.
+    const aim = studio.aim?.(t) ?? { x: 0, y: 0, zoom: 1 };
     cam.position.x += aim.x;
     cam.position.y += aim.y;
     cam.zoom = aim.zoom;
