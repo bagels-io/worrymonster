@@ -177,6 +177,8 @@ test("the egg flag gives clues, one bubble at a time", async ({ page }) => {
   await expect(clues).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(clues).toBeHidden();
+  await expect(page.locator("#repo")).toHaveAttribute("href", "https://github.com/bagels-io/worrymonster");
+  await expect(page.locator("#repo")).toBeInViewport({ ratio: 1 });
   // The flags leave room for the count beside them, even with thousands eaten.
   await page.evaluate(() => (document.querySelector("#count")!.textContent = "88,888"));
   const right = await page.locator("#badge").evaluate((el) => el.getBoundingClientRect().right);

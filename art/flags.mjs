@@ -1,8 +1,8 @@
-// The four flags that are the page's top buttons, with their pictures sewn on (the second and third
+// The flags that are the page's top buttons, with their pictures sewn on (the second and third
 // are the same button, with sound and without): cut out of their green background and laid side by side. The
-// egg comes last, from a picture of its own (art/egg.mjs).
+// egg and GitHub's mark come last, from pictures of their own (art/egg.mjs).
 //
-//   node art/flags.mjs      art/flags.png, art/flag-egg.png -> public/img/flags.webp
+//   node art/flags.mjs      art/flags.png, art/flag-*.png -> public/img/flags.webp
 import sharp from "sharp";
 
 const W = 200,
@@ -48,8 +48,10 @@ const pieces = await Promise.all(
     return { input, left: i * W, top: 0 };
   }),
 );
-const egg = await sharp("art/flag-egg.png").trim().resize(W, H, { fit: "fill" }).png().toBuffer();
-pieces.push({ input: egg, left: COUNT * W, top: 0 });
+for (const name of ["egg", "github"]) {
+  const input = await sharp(`art/flag-${name}.png`).trim().resize(W, H, { fit: "fill" }).png().toBuffer();
+  pieces.push({ input, left: pieces.length * W, top: 0 });
+}
 await sharp({ create: { width: W * pieces.length, height: H, channels: 4, background: "#0000" } })
   .composite(pieces)
   .webp({ quality: 90 })

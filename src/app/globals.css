@@ -70,7 +70,7 @@
       padding: var(--header-top) 4vw;
       align-items: center;
     }
-    /* Four flags on a string, hung from the top corner. Each is one picture out of --flags. */
+    /* Five flags on a string, hung from the top corner. Each is one picture out of --flags. */
     #flags {
       position: absolute;
       top: 0;
@@ -79,7 +79,7 @@
       --flag: 50px;
       --gap: 6px;
       --edge: 12px;
-      width: calc(4 * var(--flag) + 3 * var(--gap) + 2 * var(--edge));
+      width: calc(5 * var(--flag) + 4 * var(--gap) + 2 * var(--edge));
       padding: 0 var(--edge);
       box-sizing: border-box;
       display: flex;
@@ -88,9 +88,9 @@
     /* Smaller on a phone, to leave room for the count. */
     @media (max-width: 420px) {
       #flags {
-        --flag: 12.2vw;
-        --gap: 3px;
-        --edge: 8px;
+        --flag: 10vw;
+        --gap: 2px;
+        --edge: 6px;
       }
     }
     #flags > svg {
@@ -101,6 +101,7 @@
       overflow: visible;
       filter: drop-shadow(0 2px 2px #0d071a77);
     }
+    #repo,
     #help,
     #hints,
     #sound,
@@ -113,31 +114,36 @@
       padding: 0;
       margin-top: 3px;
       border-radius: 6px 6px 25px 25px;
-      background: var(--flags) 0 0 / 500% 100%;
+      background: var(--flags) 0 0 / 600% 100%;
       box-shadow: none;
       filter: drop-shadow(0 4px 4px #0d071a77);
       transform-origin: 50% 3px;
       rotate: var(--hang);
     }
-    #help {
+    #repo {
       --hang: 5deg;
-    }
-    #hints {
-      --hang: 2deg;
-      margin-top: 7px;
       background-position-x: 100%;
     }
+    #help {
+      --hang: 3deg;
+      margin-top: 6px;
+    }
+    #hints {
+      --hang: 0deg;
+      margin-top: 8px;
+      background-position-x: 80%;
+    }
     #sound {
-      --hang: -2deg;
-      margin-top: 7px;
-      background-position-x: 25%;
+      --hang: -3deg;
+      margin-top: 6px;
+      background-position-x: 20%;
     }
     #sound[data-muted] {
-      background-position-x: 50%;
+      background-position-x: 40%;
     }
     #share {
       --hang: -5deg;
-      background-position-x: 75%;
+      background-position-x: 60%;
     }
     h1 {
       position: absolute;
@@ -796,11 +802,11 @@
       :is(button, #safe a):not(#pet):hover {
         scale: 1.04;
       }
-      #flags > button,
+      #flags > :is(a, button),
       .flagWrap > button {
         transition: rotate 0.3s cubic-bezier(0.3, 1.9, 0.5, 1);
       }
-      #flags > button:hover,
+      #flags > :is(a, button):hover,
       .flagWrap > button:hover {
         scale: 1;
         rotate: calc(var(--hang) + 7deg);
