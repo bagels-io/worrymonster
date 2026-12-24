@@ -157,22 +157,26 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
       sway: 5,
       swing: 7,
     });
-  function smoke(x: number, y: number, s: number, vx = 0, alpha = 0.34) {
+  /** heat: 1 straight out of a fire, which shoots up glowing, down to 0.3 for a wisp off a wick. */
+  function smoke(x: number, y: number, s: number, vx = 0, alpha = 0.34, heat = 1) {
     fx.add({
       kind: "smoke",
       x: x + between(-s, s) * 0.12,
       y,
       vx: vx + between(-s, s) * 0.12,
-      vy: s * between(0.5, 0.85),
+      vy: s * between(0.4, 0.7),
       w: s * 0.45,
-      grow: 3.2,
-      drag: 0.7,
+      grow: 3.6,
+      heat,
+      cools: between(0.7, 1),
+      rise: s * 11,
+      drag: 1.7,
       spin: between(-0.6, 0.6),
-      life: between(1.2, 2),
+      life: between(1.7, 2.6),
       color: ash,
       alpha,
-      fadeIn: 0.12,
-      fadeOut: 0.75,
+      fadeIn: 0.08,
+      fadeOut: 0.8,
     });
   }
 
@@ -191,7 +195,10 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         y: mouth.y + dy * size * 0.03,
         vx: Math.sin(aim) * speed,
         vy: Math.cos(aim) * speed,
-        rise: size * 0.5,
+        // Fire is lighter than the air it is blown into, and less so as it burns out.
+        heat: 1,
+        cools: 0.9,
+        rise: size * 0.95,
         drag: 2.1,
         w: size * between(0.1, 0.14),
         grow: between(3.6, 5),
@@ -208,9 +215,9 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         speed = size * between(0.7, 2);
       ember(mouth.x, mouth.y, Math.sin(aim) * speed, Math.cos(aim) * speed, size * between(0.018, 0.04), 1.5, color);
     });
-    each("soot", 5 * strength, dt, () => {
+    each("soot", 14 * strength, dt, () => {
       const far = size * between(0.5, 0.75);
-      smoke(mouth.x + dx * far, mouth.y + dy * far, size * 0.2, dx * size * 0.2, 0.2);
+      smoke(mouth.x + dx * far, mouth.y + dy * far, size * 0.2, dx * size * 0.45, 0.42);
     });
     const long = size * 0.62 * strength * flicker;
     fx.put("flame", mouth.x + dx * long * 0.46, mouth.y + dy * long * 0.46, size * 0.17 * strength, long, {
@@ -835,7 +842,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
         each("note", 60 * k, dt, () =>
           ember(note.x + between(-0.4, 0.4) * s, note.y, between(-40, 40), between(20, 130), size * 0.028, 0.9),
         );
-        each("noteSmoke", 7 * k, dt, () => smoke(note.x, note.y + s * 0.6, size * 0.14, 0, 0.26));
+        each("noteSmoke", 7 * k, dt, () => smoke(note.x, note.y + s * 0.6, size * 0.14, 0, 0.4));
       }
       if (u > 1.4 && u < 3.7) {
         // Steam from both ears, in time with his chewing, and a glow behind his teeth.
@@ -851,7 +858,9 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
               w: size * 0.05,
               grow: 4,
               drag: 1.8,
-              rise: size * 0.35,
+              heat: 0.4,
+              cools: 0.8,
+              rise: size * 1.2,
               life: between(0.6, 1),
               color: [0.95, 0.93, 0.97],
               alpha: 0.5,
@@ -885,7 +894,9 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
           fadeOut: 0.7,
         });
       });
-      each("after", after > 0 && u < 6 ? 9 : 0, dt, () => smoke(mouth.x, mouth.y + size * 0.02, size * 0.13, 0, 0.3));
+      each("after", after > 0 && u < 6 ? 9 : 0, dt, () =>
+        smoke(mouth.x, mouth.y + size * 0.02, size * 0.13, 0, 0.44, 0.7),
+      );
     },
     /** Before each spicy meal. */
     fresh() {
@@ -958,7 +969,7 @@ export function makeShows(fx: Fx, synth: Synth, giggle: (rate: number) => void) 
           puffed = true;
           synth.blow();
           for (const horn of horns) {
-            for (let i = 0; i < 4; i++) smoke(horn.x, horn.y + i * size * 0.02, size * 0.11, 0, 0.3);
+            for (let i = 0; i < 4; i++) smoke(horn.x, horn.y + i * size * 0.02, size * 0.11, 0, 0.3, 0.45);
             for (let i = 0; i < 7; i++)
               ember(horn.x, horn.y, size * between(-0.25, 0.25), size * between(0.05, 0.4), size * 0.02, 0.9);
           }

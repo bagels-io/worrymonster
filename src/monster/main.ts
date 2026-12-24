@@ -18,6 +18,7 @@ import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
 import { makePipeline, grades } from "./pipeline";
 import { makePaper } from "./paper";
+import { handAt, lifting, makeSheet, type Sheet, squeezing } from "./sheet";
 import { makeShows, type Cue, type Point, type Stage } from "./shows";
 import { makeSparks } from "./sparks";
 import {
@@ -50,11 +51,7 @@ type Reply = `${"hello" | "reply"}-${string}`;
 export type Sound = (typeof sounds)[number] | Reply;
 type Paper = {
   mesh: T.Mesh<T.PlaneGeometry>;
-  /** The size it was as a note on the page. */
-  width: number;
-  height: number;
-  rest: Float32Array;
-  ball: number[];
+  sheet: Sheet;
 };
 
 const pickTickle = shuffleBag(tickles),
@@ -596,25 +593,6 @@ function drawScrap(scrap: HTMLElement, lead: string, text: string) {
     write(size).forEach((line, i) => c.fillText(line, 26 * px, (top + i * step) * px, w - 48 * px));
   });
 }
-// The shape of the crumpled note: flat facets, cut across by a few deep creases.
-function scrunchUp(rest: Float32Array) {
-  const facing = () => new T.Vector3().randomDirection();
-  const facets = Array.from({ length: 34 }, () => ({ n: facing(), d: 0.41 + Math.random() * 0.07 })),
-    creases = Array.from({ length: 9 }, () => ({ n: facing(), d: Math.random() * 0.9 - 0.45, along: facing() }));
-  const ball: number[] = [],
-    v = new T.Vector3();
-  for (let i = 0; i < rest.length; i += 3) {
-    const round = rest[i] * 2 * Math.PI,
-      up = rest[i + 1] * Math.PI;
-    v.set(Math.sin(round) * Math.cos(up), Math.sin(up), Math.cos(round) * Math.cos(up));
-    let r = 0.54;
-    for (const { n, d } of facets) r = Math.min(r, d / Math.max(0.01, v.dot(n)));
-    for (const { n, d, along } of creases)
-      r -= 0.085 * Math.max(0, 1 - Math.abs(v.dot(n) - d) / 0.13) * clamp(0.5 + 1.4 * v.dot(along));
-    ball.push(v.x * r, v.y * r, v.z * r);
-  }
-  return ball;
-}
 let events: [number, Sound | "whoosh"][] = [],
   origin = 0;
 $("#feed").onclick = () => {
@@ -635,17 +613,20 @@ $("#feed").onclick = () => {
     r = scrap.getBoundingClientRect(),
     { offsetWidth: width, offsetHeight: height } = scrap;
   origin = H / 2 - r.y - r.height / 2;
-  const mesh = new T.Mesh(new T.PlaneGeometry(1, 1, 44, 44), sheet.material);
+  const cloth = makeSheet(width, height, Math.min(72, size * 0.23)),
+    shape = new T.PlaneGeometry(1, 1, cloth.cols - 1, cloth.rows - 1),
+    attribute = (name: string, array: Float32Array, size: number) =>
+      shape.setAttribute(name, new T.BufferAttribute(array, size).setUsage(T.DynamicDrawUsage));
+  attribute("position", cloth.drawn, 3);
+  attribute("before", cloth.before, 3);
+  attribute("shade", cloth.shade, 1);
+  const mesh = new T.Mesh(shape, sheet.material);
   sheet.follow(mesh);
   sheet.uniforms.map.value = drawScrap(scrap, lead ?? "", text);
   scene.add(mesh);
   mesh.renderOrder = 30;
   mesh.frustumCulled = false;
-  const a = mesh.geometry.attributes.position;
-  mesh.geometry.setAttribute("shade", new T.BufferAttribute(new Float32Array(a.count).fill(1), 1));
-  const rest = Float32Array.from(a.array);
-  const ball = scrunchUp(rest);
-  paper = { mesh, rest, ball, width, height };
+  paper = { mesh, sheet: cloth };
   meal = pickMeal();
   // Some worries are spicy. Never for someone whose worry is about fire.
   const still = reduced.matches;
@@ -879,54 +860,34 @@ function decorate({ t, u, still, phase, guest, props, mouth }: Air) {
 }
 
 type Flight = { u: number; f: number; still: boolean; trackX: number; trackY: number; mouth: [number, number] };
-function foldPaper({ mesh, rest, ball, width, height }: Paper, { u, f, still, trackX, trackY, mouth }: Flight) {
-  const lift = still ? 0 : smooth(u / 0.34),
-    k = still ? 0 : smooth((u - 0.3) / 0.5);
-  const fold = Math.sin(k * Math.PI);
-  const a = mesh.geometry.attributes.position;
-  const w = width * (1 - 0.1 * lift),
-    diameter = Math.min(72, size * 0.23);
-  for (let i = 0; i < a.count; i++) {
-    const j = i * 3,
-      x = rest[j],
-      y = rest[j + 1];
-    const gather = smooth((k - 0.12 + 0.24 * Math.abs(x)) / 0.88);
-    const radius = Math.hypot(ball[j], ball[j + 1], ball[j + 2]);
-    const shade = 1 - gather * clamp((0.45 - radius) * 4.5, 0, 0.5);
-    mesh.geometry.attributes.shade.setX(i, shade);
-    const ridge = Math.abs(Math.sin(x * 10 + y * 2)) * fold;
-    // The free corners lag and curl as the sheet is picked up.
-    const curl = Math.sin(Math.PI * clamp(u / 0.42)) * (still ? 0 : 1);
-    const sheet = [
-      x * w * (1 - 0.46 * fold),
-      y * height * (1 - 0.2 * fold) - curl * 34 * x * x,
-      ridge * 31 + lift * 16 * (x * x + y * y) + curl * 26 * Math.sin(x * 5 + u * 9),
-    ];
-    for (let h = 0; h < 3; h++) a.array[j + h] = sheet[h] * (1 - gather) + diameter * ball[j + h] * gather;
+function foldPaper({ mesh, sheet: cloth }: Paper, { u, f, still, trackX, trackY, mouth }: Flight) {
+  const lift = still ? 0 : lifting(u);
+  if (!still) {
+    cloth.to(u);
+    for (const name of ["position", "before", "shade"]) mesh.geometry.attributes[name].needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
   }
-  a.needsUpdate = true;
-  mesh.geometry.attributes.shade.needsUpdate = true;
-  mesh.geometry.computeVertexNormals();
+  sheet.uniforms.creased.value = still ? 0 : squeezing(u);
   const bite = smooth((f - 0.83) / 0.17),
     burnt = burst === "fire" && !still ? smooth((u - 0.55) / 0.7) : 0,
     arc = Math.sin(Math.PI * f);
-  const launch = origin + lift * 46 - 18 * k;
-  const z = still ? 3 : 25 + arc * 44;
+  const launch = origin + (still ? 0 : handAt(u));
+  const z = still ? 3 : 3 + 22 * lift + arc * 44;
   const projection = 1 - z / cam.position.z;
   // Falls into shadow and shrinks away as it passes the teeth.
   sheet.uniforms.tint.value.setRGB(1 - 0.6 * burnt, 1 - 0.76 * burnt, 1 - 0.84 * burnt).multiplyScalar(1 - 0.72 * bite);
   mesh.scale.setScalar((1 - 0.86 * bite) * projection);
   sheet.uniforms.opacity.value = 1 - smooth((f - 0.95) / 0.05);
   mesh.position.set(
-    projection * (size * ((still ? 0 : trackX) - 0.065 * fold) + mouth[0] * size * f),
+    projection * (size * (still ? 0 : trackX) + mouth[0] * size * f),
     projection * (launch * (1 - f) + (base + mouth[1] * size) * f + (still ? 0 : trackY * size)),
     z,
   );
   mesh.rotation.set(
-    lift * 0.22 + f * 4.2,
-    k * 2.4 + f * 3,
+    f * 4.2,
+    f * 3,
     // The scrap on the page is tilted too.
-    0.035 - lift * 0.105 + fold * 0.26 - side * f * (meal === "zigzag" ? 8 : 4.8),
+    0.035 - side * f * (meal === "zigzag" ? 8 : 4.8),
   );
 }
 function tossPaper({ mesh }: Paper) {

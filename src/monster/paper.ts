@@ -9,6 +9,8 @@ export function makePaper(map: T.Texture) {
     map: { value: map },
     tint: { value: new T.Color(1, 1, 1) },
     opacity: { value: 1 },
+    /** 0 for a smooth sheet, 1 for one full of sharp folds. */
+    creased: { value: 0 },
     wasView,
   };
   const material = new T.ShaderMaterial({
@@ -17,25 +19,27 @@ export function makePaper(map: T.Texture) {
     side: T.DoubleSide,
     vertexShader: /* glsl */ `
       attribute float shade;
+      attribute vec3 before;
       uniform mat4 wasView;
       varying vec2 at;
-      varying vec3 facing;
+      varying vec3 facing, place;
       varying float open;
       ${motionVertex}
       void main() {
         at = uv;
         open = shade;
         facing = normalMatrix * normal;
+        place = (modelViewMatrix * vec4(position, 1.)).xyz;
         nowAt = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-        wasAt = projectionMatrix * wasView * vec4(position, 1.);
+        wasAt = projectionMatrix * wasView * vec4(before, 1.);
         gl_Position = nowAt;
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
       uniform vec3 tint;
-      uniform float opacity;
+      uniform float opacity, creased;
       varying vec2 at;
-      varying vec3 facing;
+      varying vec3 facing, place;
       varying float open;
       ${motionFragment}
       ${pbr}
@@ -48,6 +52,9 @@ export function makePaper(map: T.Texture) {
         vec4 drawn = texture2D(map, at);
         // See-through outside the torn edge, whose colour is undone from the nothing beside it.
         vec3 c = drawn.rgb / max(drawn.a, .01), n = normalize(facing) * (gl_FrontFacing ? 1. : -1.);
+        // Folds are sharp: each facet of crumpled paper is flat.
+        vec3 facet = normalize(cross(dFdx(place), dFdy(place)));
+        n = normalize(mix(n, facet, .65 * creased) + vec3(0., 0., 1e-3));
         vec2 p = at * vec2(420., 190.);
         float here = fibre(p) + .5 * fibre(p * 2.3);
         vec2 lean = vec2(fibre(p + vec2(.6, 0.)) + .5 * fibre(p * 2.3 + vec2(1.4, 0.)), fibre(p + vec2(0., .6)) + .5 * fibre(p * 2.3 + vec2(0., 1.4))) - here;

@@ -41,6 +41,8 @@ export type Look = {
   /** How fast it is moving, in pixels per second, so it can blur. */
   vx?: number;
   vy?: number;
+  /** Smoke only, 0 to 1: how hot it still is. The hottest glows. */
+  heat?: number;
 };
 export type Particle = Look & {
   kind: Kind;
@@ -48,8 +50,10 @@ export type Particle = Look & {
   y: number;
   w: number;
   h?: number;
-  /** Pull up (or, below zero, down), in pixels per second per second. */
+  /** Pull up (or, below zero, down), in pixels per second per second. For something hot, that is at full heat. */
   rise?: number;
+  /** Hot gas (see `heat`): seconds until it has lost most of its heat to the air. It climbs and thickens by it. */
+  cools?: number;
   /** Share of its speed lost each second. */
   drag?: number;
   spin?: number;
@@ -403,6 +407,7 @@ varying vec4 tint;
 varying vec4 info;
 varying vec2 rest;
 varying vec3 frameX;
+varying vec2 spot;
 ${motionVertex}
 void main(){
   p=position.xy*2.;
@@ -413,6 +418,7 @@ void main(){
   float s=sin(life.x),c=cos(life.x);
   vec2 at=box.xy-shake+vec2(q.x*c-q.y*s,q.x*s+q.y*c);
   frameX=vec3(c,s,0.);
+  spot=at+shake;
   nowAt=vec4(at/(view*.5),0.,1.);
   wasAt=vec4((at-more.zw)/(view*.5),0.,1.);
   gl_Position=nowAt;
@@ -431,6 +437,9 @@ varying vec4 tint;
 varying vec4 info;
 varying vec2 rest;
 varying vec3 frameX;
+varying vec2 spot;
+uniform vec4 fires[${lamps}];
+uniform vec3 fireTint[${lamps}];
 ${motionFragment}
 ${pbr}
 // A little cushion of a shape, turned with it.
@@ -443,6 +452,18 @@ vec3 burn(float heat){
   return mix(c,vec3(1.,.985,.9),smoothstep(.62,1.,heat)*.92);
 }
 vec3 hue(float h){return .5+.5*cos(6.2832*(h+vec3(0.,.33,.67)));}
+// Smoke soaks up the light of a fire near it: most on the side that faces it, and a little right through.
+vec3 firelight(vec3 n){
+  vec3 l=vec3(0.);
+  for(int i=0;i<${lamps};i++){
+    if(fires[i].w<=0.)break;
+    vec2 to=fires[i].xy-spot;
+    float far=length(to),f=max(0.,1.-far/fires[i].z);
+    float side=dot(n,normalize(vec3(to,fires[i].z*.25)));
+    l+=linear(clamp(fireTint[i],0.,1.))*fires[i].w*f*f*(.35+.95*max(0.,side));
+  }
+  return l;
+}
 void main(){
   // gain: how much brighter than its paint it burns. rough: below 0 it isn't lit by the room at all.
   float kind=info.y,age=info.z,seed=info.w,r=length(p),a=0.,gain=1.,rough=-1.;
@@ -493,6 +514,9 @@ void main(){
       c*=.72+.5*n+.12*p.y;
       n3=dome(p+(n-.5)*.9);
       rough=1.;
+      // Straight from the fire it still glows, deepest where it is thickest.
+      float hot=smoothstep(.45,1.,rest.y)*smoothstep(.25,.95,v);
+      extra=linear(vec3(1.,.42,.1))*hot*hot*.9*a*tint.a;
     }
   }else if(kind<4.5){ // streak: bright at the top end
     float h=p.y*.5+.5;
@@ -558,7 +582,11 @@ void main(){
   a*=tint.a;
   if(a<.003)discard;
   c=linear(c)*gain;
-  if(rough>=0.)c=shade(c,n3,rough,1.,rough>.9?.6:0.,0.);
+  if(rough>=0.){
+    vec3 paint=c;
+    c=shade(c,n3,rough,1.,rough>.9?.6:0.,0.);
+    if(rough>.9)c+=paint*firelight(n3)*2.4;
+  }
   // Light adds up faster than paint does, so what only glows fades sooner to look the same.
   float soft=mix(a,pow(a,1.6),rest.x),cover=a*(1.-rest.x);
   gl_FragColor=vec4(c*soft+extra,cover);
@@ -630,6 +658,21 @@ function layer(count: number, uniforms: Record<string, T.IUniform>, order: numbe
   return { mesh, geometry, buffers, count, used: 0 };
 }
 
+/** What is left of its heat after a while, in cooling times. The hottest gas also shines its heat away. */
+export function cooled(heat: number, time: number) {
+  // Newton's cooling with a fourth-power loss on top, solved exactly, so any frame length gives the same.
+  const e = Math.exp(-3 * time),
+    h3 = heat ** 3;
+  return heat * Math.cbrt(e / (1 + GLOW_LOSS * h3 * (1 - e)));
+}
+const GLOW_LOSS = 1.5;
+/** Slow whirls in the air, the same for everything near by, so smoke curls instead of scattering. */
+export function eddy(x: number, y: number, t: number, speed: number) {
+  const a = x * 0.019 + Math.sin(y * 0.011 - t * 0.6) * 1.3,
+    b = y * 0.017 - t * 1.1;
+  return { x: speed * Math.sin(b + 0.6 * Math.sin(a)), y: 0.5 * speed * Math.sin(a + 0.8 * Math.sin(b)) };
+}
+const still = { x: 0, y: 0 };
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 export function makeFx(scene: T.Scene) {
   const uniforms = {
@@ -638,14 +681,16 @@ export function makeFx(scene: T.Scene) {
     time: { value: 0 },
     view: { value: new T.Vector2(1, 1) },
     shake: { value: new T.Vector2() },
+    fires: { value: Array.from({ length: lamps }, () => new T.Vector4()) },
+    fireTint: { value: Array.from({ length: lamps }, () => new T.Vector3()) },
     ...sceneLight,
   };
   const front = layer(most.front, uniforms, 35),
     back = layer(most.back, uniforms, 0.5);
   const room = {
     ambient: { value: new T.Vector3(1, 1, 1) },
-    lamp: { value: Array.from({ length: lamps }, () => new T.Vector4()) },
-    color: { value: Array.from({ length: lamps }, () => new T.Vector3()) },
+    lamp: uniforms.fires,
+    color: uniforms.fireTint,
     disco: { value: new T.Vector4() },
     time: uniforms.time,
     view: uniforms.view,
@@ -695,7 +740,7 @@ export function makeFx(scene: T.Scene) {
       i,
       look.light ?? 0,
       // In half widths of the flame, as its shader measures.
-      kind === "flame" ? ((look.bend ?? 0) * 2 * h) / w : look.sprite ? sprites.indexOf(look.sprite) : 0,
+      kind === "flame" ? ((look.bend ?? 0) * 2 * h) / w : look.sprite ? sprites.indexOf(look.sprite) : (look.heat ?? 0),
       (look.vx ?? 0) * step,
       (look.vy ?? 0) * step,
     );
@@ -761,12 +806,22 @@ export function makeFx(scene: T.Scene) {
         const f = item.age / item.life;
         if (f >= 1 || item.y < -height * 0.75) return false;
         const keep = Math.exp(-(item.drag ?? 0) * dt);
-        item.vx = (item.vx ?? 0) * keep;
-        item.vy = (item.vy ?? 0) * keep + (item.rise ?? 0) * dt;
+        let up = item.rise ?? 0,
+          air = still;
+        if (item.cools) {
+          item.heat = cooled(item.heat ?? 1, dt / item.cools);
+          up *= item.heat;
+          // As it slows down, the turning air of the room takes it along.
+          air = eddy(item.x, item.y, time, (1 - item.heat) * item.w * 0.55);
+        }
+        item.vx = air.x + ((item.vx ?? 0) - air.x) * keep;
+        item.vy = air.y + ((item.vy ?? 0) - air.y) * keep + up * dt;
         item.x += item.vx * dt;
         item.y += item.vy * dt;
         item.turn = (item.turn ?? 0) + (item.spin ?? 0) * dt;
-        const scale = 1 + ((item.grow ?? 1) - 1) * (1 - (1 - f) ** 2);
+        // Hot gas cools by mixing with the air around it, so it spreads just as fast as it cools.
+        const spread = item.cools ? 1 - (item.heat ?? 0) : 1 - (1 - f) ** 2;
+        const scale = 1 + ((item.grow ?? 1) - 1) * spread;
         const seed = item.seed ?? 0;
         const flip = item.tumble ? Math.cos(item.age * item.tumble + seed * 9) : 1;
         const shown =

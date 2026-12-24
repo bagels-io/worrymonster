@@ -73,22 +73,22 @@ The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music 
 
 The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back. His hat and satchel are only resting on him, so they are always 3D, and `loose.ts` gives them weight of their own: they get thrown, fall, land and bounce, and their brim, crown, flap and canvas bend. In the drawn layers they are cleared from the depth buffer on either side, so they only hide themselves. Nobody drew his legs standing up, so those are always 3D: they stay planted on the rug and step round as he turns, and swap with the drawn feet once he has sat down.
 
-| File in `src/monster/` | What                                                                                           |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| `idle.ts`              | What he does while he waits, as targets for each part of him.                                  |
-| `monster.ts`           | The performance: turns what is happening into targets, then lets springs carry the weight.     |
-| `rig.ts`, `arm.ts`     | Drawing: bends the layers, paints his face, grows and lights the fur, solves his reaches.      |
-| `solid.ts`             | His rounded shapes for the twirl: skull, horns, body, tail, limbs, hat and bag, and their fur. |
-| `loose.ts`             | How his hat and satchel fall, swing, bounce and bend, being only loosely on him.               |
-| `motion.ts`            | Springs, blinks and lip sync. It reads the recorded voices, so his mouth fits the words.       |
-| `sparks.ts`            | Small floating things: Zs, dust, crumbs, hearts and confetti.                                  |
-| `fx.ts`                | Fire, smoke, bubbles, fireworks and the light they throw, drawn in one go on the GPU.          |
-| `shows.ts`             | The shows: what appears when, and his part in each.                                            |
-| `synth.ts`             | Their sounds: recordings, or something made on the spot until those have loaded.               |
-| `cues.ts`              | Which sound goes with which moment of each of his moves.                                       |
-| `foley.ts`, `music.ts` | Load and play the recorded effects and the two pieces of music.                                |
-| `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                         |
-| `seasons.ts`           | What is going on outside the windows at those times.                                           |
+| File in `src/monster/` | What                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `idle.ts`              | What he does while he waits, as targets for each part of him.                                             |
+| `monster.ts`           | The performance: turns what is happening into targets, then lets springs carry the weight.                |
+| `rig.ts`, `arm.ts`     | Drawing: bends the layers, paints his face, grows and lights the fur, solves his reaches.                 |
+| `solid.ts`             | His rounded shapes for the twirl: skull, horns, body, tail, limbs, hat and bag, and their fur.            |
+| `loose.ts`             | How his hat and satchel fall, swing, bounce and bend, being only loosely on him.                          |
+| `motion.ts`            | Springs, blinks and lip sync. It reads the recorded voices, so his mouth fits the words.                  |
+| `sparks.ts`            | Small floating things: Zs, dust, crumbs, hearts and confetti.                                             |
+| `fx.ts`                | Fire, smoke that climbs and spreads as it cools, bubbles, fireworks and the light they throw, on the GPU. |
+| `shows.ts`             | The shows: what appears when, and his part in each.                                                       |
+| `synth.ts`             | Their sounds: recordings, or something made on the spot until those have loaded.                          |
+| `cues.ts`              | Which sound goes with which moment of each of his moves.                                                  |
+| `foley.ts`, `music.ts` | Load and play the recorded effects and the two pieces of music.                                           |
+| `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                                    |
+| `seasons.ts`           | What is going on outside the windows at those times.                                                      |
 
 The picture is made the way a modern game makes one, and everything in it takes the same steps:
 
@@ -97,7 +97,8 @@ The picture is made the way a modern game makes one, and everything in it takes 
 | `light.ts`             | Unwraps the room picture into a high dynamic range panorama, and lights every object from it with the same physically based shading.             |
 | `surface.ts`           | Works out normal, roughness and crevice maps from the painted art, once, on the graphics card.                                                   |
 | `backdrop.ts`          | The room: where its floor and walls are, his shadows and reflection on the boards, contact shadows, haze and moonbeams.                          |
-| `paper.ts`             | The note.                                                                                                                                        |
+| `paper.ts`             | The note: its paper, ink and light.                                                                                                              |
+| `sheet.ts`             | How the note moves: a sheet that bends but doesn't stretch, in air, gripped, then squeezed into a ball.                                          |
 | `pipeline.ts`          | The camera: temporal anti-aliasing, motion blur, bloom, the film curve, and the grades a slower device steps down through to keep things smooth. |
 
 Every material writes two things: its colour in linear light, and how far that pixel has moved since the last frame. A new one has to do both, or it will smear.
