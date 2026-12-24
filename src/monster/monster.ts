@@ -1,5 +1,15 @@
 import * as T from "three";
-import { gesture, chooseIdle, footfall, lasts, sleepYawnClock, type Gesture, type Prop } from "./idle";
+import {
+  beatWait,
+  gesture,
+  chooseIdle,
+  inTime,
+  footfall,
+  lasts,
+  sleepYawnClock,
+  type Gesture,
+  type Prop,
+} from "./idle";
 import { breath as blowing, fumble, pulse, type Burst, type Guest, type Meal, type Tickle } from "./surprises";
 import { motionFragment, motionVertex, pbr, sceneLight } from "./light";
 import { joint, limb, marks, reachFor, SHOULDER, softBend, type Pose } from "./arm";
@@ -22,6 +32,8 @@ export type Moment = {
   jig: number;
   phase: number;
   guest: Guest | null;
+  /** Beats of his theme so far, or null when it isn't playing. */
+  beat: number | null;
   /** How far the worry is on its way to his mouth. */
   thrown: number;
   trackX: number;
@@ -212,15 +224,15 @@ export function makeMonster(scene: T.Scene) {
       action = null;
     } else if (t >= next) {
       action = pickIdle();
-      began = t;
-      next = t + lasts(action) + 2.4 + random() * 5.5;
+      began = t + (inTime.includes(action) ? beatWait(now.beat) : 0);
+      next = began + lasts(action) + 2.4 + random() * 5.5;
     }
     const elapsed = t - began;
     const yawnAge = sleepYawn(sleep && !still, t);
     const doing = stance.doing;
     if (yawnAge !== null) Object.assign(doing, { name: "yawn", t: yawnAge });
     else if (act) Object.assign(doing, act);
-    else Object.assign(doing, { name: action && elapsed <= lasts(action) ? action : null, t: elapsed });
+    else Object.assign(doing, { name: action && elapsed >= 0 && elapsed <= lasts(action) ? action : null, t: elapsed });
     const g = gesture(doing.name, doing.t);
 
     // ---------------------------------------------------------------- a twirl

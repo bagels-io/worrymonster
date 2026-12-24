@@ -51,6 +51,8 @@ Only the total number of worries eaten by everyone is saved, on the server throu
 
 There is a lullaby while he sleeps and a livelier theme once he is awake (`src/monster/music.ts`); they and the sound effects load after the page is up. Some browsers require interaction before audible playback. What he says as he wakes, and again each time his reply is put away, is in `src/monster/hellos.json` (a different one each time), and his replies are in `src/monster/replies.json`; each corresponds in order to the numbered audio files, `hello-01.mp3` and `reply-01.mp3` onwards. `art/voice.py` records them, with the voice and settings to use for new lines. No ElevenLabs key is needed at runtime.
 
+The room keeps time with the music. His theme is exactly 100 beats a minute, so his own dancing and humming start on its beat, while the disco has a faster tune and a dance to match. `pulse.ts` listens to the low notes and makes the lamps, the bulbs, the moonlight and the mirror ball swell gently with them. That stops for reduced motion, for a serious worry, and while someone is writing or speaking.
+
 ## Installed and offline
 
 He can be installed as an app (`src/app/manifest.ts`; `node art/icons.mjs` makes the icons), and runs with no internet. "Get the app" on the sleeping screen (`src/components/keep.tsx`) offers both.
@@ -73,6 +75,8 @@ The monster is a stack of layers cut from the reference drawings: hat, head, paw
 
 The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music from `art/music.py`, both made with ElevenLabs. `art/loop.py` cuts a tune so that it goes round without a seam.
 
+`node art/film.mjs <url> <out.mp4>` makes the promo film, 1080×1920, or 1920×1080 with `--wide`: a worry is written, he eats it, the total goes up, and the logo. It films the real page one frame at a time and lays the words and the soundtrack over it, so it can be made again whenever he changes. It needs ffmpeg and a running build, and answers for the counter itself, so nothing is added to anyone's total.
+
 The layers only have a front. When he twirls they fade into rounded 3D shapes (`solid.ts`) that share his pose and wear the same art in front, with the plain fur (`wool.webp`) on the sides and back. His hat and satchel are only resting on him, so they are always 3D, and `loose.ts` gives them weight of their own: they get thrown, fall, land and bounce, and their brim, crown, flap and canvas bend. In the drawn layers they are cleared from the depth buffer on either side, so they only hide themselves. Nobody drew his legs standing up, so those are always 3D: they stay planted on the rug and step round as he turns, and swap with the drawn feet once he has sat down.
 
 | File in `src/monster/` | What                                                                                                      |
@@ -89,6 +93,7 @@ The layers only have a front. When he twirls they fade into rounded 3D shapes (`
 | `synth.ts`             | Their sounds: recordings, or something made on the spot until those have loaded.                          |
 | `cues.ts`              | Which sound goes with which moment of each of his moves.                                                  |
 | `foley.ts`, `music.ts` | Load and play the recorded effects and the two pieces of music.                                           |
+| `pulse.ts`             | Hears the low notes of the music, for the lights to swell with.                                           |
 | `magic.ts`             | What sets them off: magic words, the secret keys and the time of year.                                    |
 | `seasons.ts`           | What is going on outside the windows at those times.                                                      |
 

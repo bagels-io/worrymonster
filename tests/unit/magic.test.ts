@@ -84,8 +84,8 @@ test("a longer part in a show starts and ends at rest, without a jump in the mid
     for (let at = 0; at <= length; at += 1 / 60) {
       const t = loopTime(at, length);
       assert.ok(t >= 0 && t <= 4);
-      const before = gesture("dance", last),
-        now = gesture("dance", t);
+      const before = gesture("disco", last),
+        now = gesture("disco", t);
       for (const key of ["armL", "armR", "tilt", "turn"] as const)
         assert.ok(Math.abs(now[key] - before[key]) < 0.6, `${key} jumps at ${at} of ${length}`);
       last = t;

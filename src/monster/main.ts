@@ -19,6 +19,7 @@ import replies from "./replies.json";
 import { cloudReady, roomEffects } from "./room";
 import { makePipeline, grades } from "./pipeline";
 import { makePaper } from "./paper";
+import { makeEar } from "./pulse";
 import { handAt, lifting, makeSheet, type Sheet, squeezing } from "./sheet";
 import { makeShows, type Cue, type Point, type Stage } from "./shows";
 import { makeSparks } from "./sparks";
@@ -28,7 +29,11 @@ import {
   bursts,
   chewPhase,
   flight,
+  gulpTime,
+  hush as breathHeld,
+  hushed,
   meals,
+  ripple,
   scrapTime,
   shuffleBag,
   throwTime,
@@ -190,9 +195,15 @@ async function loadSound(name: Sound) {
 const audioReady = Promise.allSettled(
   [...sounds, voice(hello, "hello"), ...replies.map((_, i) => voice(i))].map(loadSound),
 );
-const foley = makeFoley(ctx, gain),
-  music = makeMusic(ctx, gain),
-  synth = makeSynth(ctx, gain, foley),
+// Everything but his own voice and mouth goes through here, so that it can hold its breath as he eats.
+const around = ctx.createGain(),
+  band = ctx.createGain();
+band.connect(around).connect(gain);
+const ears = { theme: makeEar(ctx), show: makeEar(ctx) };
+band.connect(ears.show.input);
+const foley = makeFoley(ctx, around),
+  music = makeMusic(ctx, around, ears.theme.input),
+  synth = makeSynth(ctx, band, foley),
   soundsDue = cueClock();
 // None of this holds up the page: he can sleep in silence for a moment.
 audioReady
@@ -652,16 +663,24 @@ $("#feed").onclick = () => {
   events = [
     [0.3, "crumple"],
     [throwTime.start, "whoosh"],
-    [1.3, "gulp"],
+    [gulpTime, "gulp"],
     [1.4, "chew"],
     [3.7, "burp"],
     [burst === "fire" ? 5.5 : 4.35, "sparkle"],
   ];
+  const { currentTime: now } = ctx;
+  around.gain.cancelScheduledValues(now);
+  around.gain.setValueAtTime(1, now + breathHeld.start);
+  around.gain.linearRampToValueAtTime(0.02, now + breathHeld.down);
+  around.gain.setValueAtTime(0.02, now + breathHeld.end);
+  around.gain.setTargetAtTime(1, now + breathHeld.end, 0.09);
 };
 const spicyReply = replies.findIndex((line) => line.includes("Spicy"));
 // What is left of the worry goes in the jar, and counts once it lands.
 let landed = true,
-  mouthAt: Point = { x: 0, y: 0 };
+  landedAt = -10,
+  mouthAt: Point = { x: 0, y: 0 },
+  jarAt: Point = { x: 0, y: 0 };
 function carry(p: number) {
   const flying = p > 0 && p < 1 && !landed;
   leftover.style.visibility = flying ? "visible" : "hidden";
@@ -677,6 +696,9 @@ function carry(p: number) {
 }
 function land() {
   landed = true;
+  landedAt = performance.now() / 1000;
+  const { x, y, width, height } = jar.getBoundingClientRect();
+  jarAt = { x: x + width / 2 - W / 2, y: H / 2 - y - height / 2 };
   badge.dataset.jar = "landed";
   if (!reduced.matches) foley.play("ting", 0.3);
   n++;
@@ -720,7 +742,8 @@ let placed = "",
   base = 0,
   size = 0,
   last = 0,
-  mood = { lamp: 1, moon: 1 };
+  mood = { lamp: 1, moon: 1 },
+  swell = 0;
 
 // Loose things in the air. Positions are in body lengths from the seat.
 type Air = {
@@ -991,6 +1014,7 @@ function drawFrame(ms: number) {
     still,
     jig,
     guest,
+    beat: music.beat(),
     phase,
     thrown,
     trackX,
@@ -1068,6 +1092,15 @@ function drawFrame(ms: number) {
     if (u >= throwTime.end) tossPaper(paper);
     else foldPaper(paper, { u, f: thrown, still, trackX, trackY, mouth });
   }
+  // The room moves with whatever tune he is having. Not while someone is writing.
+  const calm = still || muted || listening || state === "safe" || t - typed < 1.6,
+    disco = shows.playing === "disco",
+    heard = {
+      theme: ears.theme.hear(dt, !calm && !disco && !speaking(t)),
+      show: ears.show.hear(dt, !calm && disco),
+    },
+    pulse = still ? 0 : Math.max(heard.theme, heard.show);
+  swell = still ? 0 : approach(swell, pulse, 0.7, dt);
   // Where things come out of him, now that he has moved.
   const spot = ([x, y]: [number, number]): Point => ({
     x: (x * Math.cos(cue.roll) - y * Math.sin(cue.roll)) * size,
@@ -1080,6 +1113,7 @@ function drawFrame(ms: number) {
     H,
     size,
     base,
+    pulse,
     mouth: spot(mouth),
     nose: spot(stance.nose),
     horns: [spot(stance.horns[0]), spot(stance.horns[1])],
@@ -1107,6 +1141,8 @@ function drawFrame(ms: number) {
   music.volume(
     shows.playing === "disco" || shows.playing === "party" ? levels.show : talking ? levels.talking : levels.normal,
   );
+  const ring = ripple(still ? -1 : t - landedAt);
+  fx.ripple(jarAt.x, jarAt.y, ring.reach * Math.hypot(W, H), 0.6 * ring.bright);
   fx.frame(t, dt, W, H, cam.position.x, cam.position.y);
   decorate({ t, u, still, phase, guest, props: props.filter((p) => !p.at && !inFx.has(p.symbol)), mouth });
   mood = updateRoom({
@@ -1118,6 +1154,9 @@ function drawFrame(ms: number) {
     still,
     blocked: state === "safe" || listening || state === "eat",
     quiet: t - typed < 1.6,
+    pulse,
+    swell,
+    hush: still ? 0 : hushed(u),
   });
   // After a pause, or before the first picture, there is no movement to follow.
   if (elapsed > 0.3 || !moving) remember(cam);

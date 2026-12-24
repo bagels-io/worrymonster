@@ -137,6 +137,11 @@ type Frame = {
   still: boolean;
   blocked: boolean;
   quiet: boolean;
+  /** The music, both from 0 to 1: each beat as it comes, and how lively it has been lately. */
+  pulse: number;
+  swell: number;
+  /** How far the lamps have sunk in the hush before a gulp. */
+  hush: number;
 };
 export type Toy = "box" | "teddy";
 export function roomEffects(
@@ -218,7 +223,7 @@ export function roomEffects(
     checked = 0;
   let previous = 0,
     layout = "";
-  return ({ W, H, cam, t, still, blocked, quiet, petSize }: Frame) => {
+  return ({ W, H, cam, t, still, blocked, quiet, petSize, pulse, swell, hush }: Frame) => {
     const dt = previous ? Math.min(0.1, t - previous) : 0;
     previous = t;
     const scale = 1 / (1 + 500 / cam.position.z);
@@ -251,12 +256,19 @@ export function roomEffects(
     if (!still && !quiet && !blocked) clock += dt;
     // The same lights fall on whoever is sitting on the rug.
     const mood = {
-      moon: 1 + (still ? 0 : 0.9 * brightness(clock - shower, 2.75) + 0.05 * Math.sin(clock * 0.7)),
+      moon:
+        1 +
+        (still ? 0 : 0.9 * brightness(clock - shower, 2.75) + 0.05 * Math.sin(clock * 0.7)) +
+        0.24 * swell -
+        0.12 * hush,
       lamp:
         1 +
         (still
           ? 0
-          : 0.3 * brightness(clock - chase, 2.4) + 0.022 * Math.sin(clock * 5) + 0.013 * Math.sin(clock * 11.3)),
+          : 0.3 * brightness(clock - chase, 2.4) + 0.022 * Math.sin(clock * 5) + 0.013 * Math.sin(clock * 11.3)) +
+        // Small enough to feel more than see: each beat adds a few hundredths to what is on the screen.
+        0.13 * pulse -
+        0.24 * hush,
     };
     if (!refresh && clock - last < 0.05) return mood;
     refresh = false;
@@ -293,8 +305,14 @@ export function roomEffects(
     const moon = still ? 0 : brightness(clock - shower, 2.75);
     glow(c, 430, 130, 46, 0.11 + moon * 0.55 + 0.055 * Math.sin(clock * 1.45), "255,236,173");
     for (const [i, [x, y]] of bulbs.entries()) {
-      const pulse = still ? 0 : brightness(clock - chase - i * 0.054, 0.72);
-      glow(c, x, y, 13 + 8 * pulse, 0.16 + 0.13 * Math.sin(clock * 1.4 + i * 1.3) + pulse * 0.75);
+      const chased = still ? 0 : brightness(clock - chase - i * 0.054, 0.72);
+      glow(
+        c,
+        x,
+        y,
+        13 + 8 * chased + 2 * pulse,
+        0.16 + 0.13 * Math.sin(clock * 1.4 + i * 1.3) + chased * 0.75 + pulse * 0.2,
+      );
     }
     glow(c, 420, 309, 32, 0.15 + 0.032 * Math.sin(clock * 5) + 0.016 * Math.sin(clock * 11));
     if (lit) {
