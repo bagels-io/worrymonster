@@ -10,6 +10,7 @@ import { makeFx } from "./fx";
 import hellos from "./hellos.json";
 import type { Prop } from "./idle";
 import { lightRoom, setMood } from "./light";
+import { real, studio } from "./look";
 import { aboutFire, magicWord, secretKeys, showReply, shows as showNames, type Show } from "./magic";
 import { makeMonster, type State } from "./monster";
 import { approach, babble, clamp, mix, mouthTrack, smooth, wordTimes, type Track } from "./motion";
@@ -679,7 +680,8 @@ function land() {
     localStorage.setItem("eaten", String(n));
   } catch {}
   if (total !== null) updateCount(total + 1);
-  syncCount("POST");
+  // Trying out a look feeds nobody: everyone's total stays as it is.
+  if (!real) syncCount("POST");
 }
 function finish() {
   if (!landed) land();
@@ -715,6 +717,7 @@ let placed = "",
   size = 0,
   last = 0,
   mood = { lamp: 1, moon: 1 };
+const glide = { x: 0, y: 0 };
 
 // Loose things in the air. Positions are in body lengths from the seat.
 type Air = {
@@ -899,7 +902,7 @@ function tossPaper({ mesh }: Paper) {
 
 function watchSpeed(dt: number) {
   // Steady slowness counts. One long frame, as when loading or coming back to the tab, barely does.
-  if (dt <= 0 || grade === grades.length - 1) return;
+  if (dt <= 0 || grade === grades.length - 1 || studio.pinned) return;
   const frame = Math.min(dt, 0.05);
   slow = approach(slow, frame, 0.8, frame);
   if (slow > 1 / 38) {
@@ -1038,7 +1041,7 @@ function drawFrame(ms: number) {
   // The rug centre sits 86% down the original room. Project it to the seat.
   const depth = 1 + 500 / cam.position.z;
   const roomHeight = (H / 2 - base + 14) / 0.86;
-  bg.scale.set(Math.max(W + 32, (roomHeight * 16) / 9) * depth, roomHeight * 2 * depth, 1);
+  bg.scale.set(Math.max(W + (real ? 90 : 32), (roomHeight * 16) / 9) * depth, roomHeight * 2 * depth, 1);
   bg.position.y = (H / 2 + 14 - roomHeight) * depth;
   const scenery = backdrop.uniforms;
   scenery.spread.value.set(bg.scale.x / depth, bg.scale.y / depth, 0, bg.position.y / depth);
@@ -1049,6 +1052,22 @@ function drawFrame(ms: number) {
   const shake = still || u < 3.7 ? 0 : 6 * Math.exp(-(u - 3.7) * 6) + roaring;
   cam.position.x = shake * Math.sin(t * 71);
   cam.position.y = shake * Math.cos(t * 83);
+  if (real) {
+    // Held by hand: never quite still, and it leans a little towards the pointer.
+    const by = Math.min(W, 1100);
+    glide.x = approach(glide.x, X * by * 0.05, 2.2, dt);
+    glide.y = approach(glide.y, -Y * by * 0.02, 2.2, dt);
+    const aim = studio.aim?.(t) ?? {
+      x: still ? 0 : glide.x + by * 0.005 * Math.sin(t * 0.31),
+      y: still ? 0 : glide.y + by * 0.003 * Math.sin(t * 0.43 + 1),
+      zoom: 1,
+    };
+    cam.position.x += aim.x;
+    cam.position.y += aim.y;
+    cam.zoom = aim.zoom;
+    cam.updateProjectionMatrix();
+    scenery.lens.value.set(cam.position.x, cam.position.y, cam.zoom, depth);
+  }
   if (paper) {
     if (u >= throwTime.end) tossPaper(paper);
     else foldPaper(paper, { u, f: thrown, still, trackX, trackY, mouth });
@@ -1182,7 +1201,7 @@ async function startApp() {
   // Hidden, not removed: React put it there.
   loading.hidden = true;
   if (state === "sleep") music.play("sleep");
-  startOffline();
+  if (!real) startOffline();
   // Fast screens (120Hz and up) gain nothing here but a warm phone.
   let drawn = 0;
   renderer.setAnimationLoop((ms) => {
