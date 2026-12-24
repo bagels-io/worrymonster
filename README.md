@@ -33,15 +33,25 @@ He can be installed as an app, and works with no internet.
 
 ## What it cost
 
-**About $147 in all.**
+**About $3 in real money.** Claude ran on an existing subscription, so it added nothing to the bill. At pay-as-you-go prices it would have cost about $150.
 
-| What                                                       | Cost       |
-| ---------------------------------------------------------- | ---------- |
-| Claude Opus 5.6, which wrote the code (via Claude Code)    | about $144 |
-| Nano Banana, for the pictures                              | about $2   |
-| ElevenLabs, for his voice, the sound effects and the music | about $1   |
+| What                                                       |         Paid | Pay-as-you-go price |
+| ---------------------------------------------------------- | -----------: | ------------------: |
+| Claude Opus 5.6, which wrote the code (via Claude Code)    |           $0 |          about $150 |
+| Nano Banana, for the pictures                              |     about $2 |            about $2 |
+| ElevenLabs, for his voice, the sound effects and the music |     about $1 |            about $1 |
+| **Total**                                                  | **about $3** |      **about $153** |
 
-These are estimates, worked out on 24 December 2026. The Claude figure is what the recorded work would cost at Anthropic's API prices, not a bill that was paid. It leaves out the first prototype, which was made on another computer. The server is shared with other sites, and people's time isn't counted.
+Claude used about **148 million tokens**:
+
+| Tokens                                           |          How many | Pay-as-you-go price |
+| ------------------------------------------------ | ----------------: | ------------------: |
+| Read again from memory (cache reads)             |     135.5 million |                 $27 |
+| Read for the first time (input and cache writes) |      11.0 million |                 $88 |
+| Written by Claude (output)                       |       1.7 million |                 $35 |
+| **Total**                                        | **148.3 million** |            **$150** |
+
+These are estimates, worked out on 24 December 2026 from Claude Code's own records and Anthropic's API prices. They leave out the first prototype, which was made on another computer. The server is shared with other sites, and people's time isn't counted.
 
 ## How it's made
 
