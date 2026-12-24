@@ -863,6 +863,42 @@
       inset: -12px 0 auto;
       height: 12px;
     }
+    /* The name of a flag that does something when pressed, right under it. No delay, unlike a title. */
+    .tip {
+      --from-right: 0;
+      display: none;
+      right: calc(var(--edge) + var(--from-right) * (var(--flag) + var(--gap)));
+      width: max-content;
+      max-width: 54vw;
+      padding: 9px 14px;
+      border-radius: 14px;
+      pointer-events: none;
+    }
+    #repo + .tip {
+      --from-right: 4;
+    }
+    #sound + .tip {
+      --from-right: 1;
+    }
+    .tip:before {
+      right: calc(var(--flag) / 2 - 9px);
+    }
+    #flags > :focus-visible + .tip {
+      display: block;
+    }
+    /* Not on a touch screen, where a tap would leave it hanging there. */
+    @media (hover: hover) {
+      #flags > :hover + .tip {
+        display: block;
+      }
+      /* It takes the place of an explanation that was pinned open. */
+      #flags:has(> :hover + .tip) .flagWrap .bubble {
+        visibility: hidden;
+      }
+    }
+    #flags:has(#shareMenu:popover-open) .tip {
+      display: none;
+    }
     /* A popover, so the browser draws it above everything and places it against the page. */
     #shareMenu {
       position: absolute;

@@ -163,6 +163,35 @@ test("the site can be shared, and the link has a picture", async ({ page, reques
   expect((await request.get(pathname + search)).headers()["content-type"]).toBe("image/jpeg");
 });
 
+test("the flags that do something say what, at once", async ({ page, isMobile }) => {
+  await page.goto("/");
+  await expect(page.locator("#wake")).toBeVisible();
+  const tip = page.locator(".tip:visible");
+  await expect(tip).toHaveCount(0);
+  if (isMobile) {
+    // Nothing hovers on a touch screen, and a tap mustn't leave one behind.
+    await page.tap("#sound");
+    await expect(page.locator("#sound")).toHaveAttribute("data-muted");
+    await expect(tip).toHaveCount(0);
+    return;
+  }
+  for (const [flag, text] of [
+    ["#repo", "See his code on GitHub"],
+    ["#sound", "Mute sound"],
+    ["#share", "Share Worry Monster"],
+  ]) {
+    await page.hover(flag);
+    await expect(tip).toHaveText(text);
+    await expect(tip).toBeInViewport({ ratio: 1 });
+  }
+  await page.click("#share");
+  await expect(page.locator("#shareMenu")).toBeVisible();
+  await expect(tip).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.click("#sound");
+  await expect(tip).toHaveText("Turn sound on");
+});
+
 test("the egg flag gives clues, one bubble at a time", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#wake")).toBeVisible();
