@@ -69,7 +69,7 @@ The monster is a stack of layers cut from the reference drawings: hat, head, paw
 
 `art/logo.py` cuts the logo into its letters, hat, horns, moon and stars, and fills in what they were hiding. It writes `public/img/logo-felt.webp`, `public/img/logo-parts.webp` and `src/components/logo-parts.json`; `src/components/logo.tsx` lays the pieces out and `globals.css` moves them. With reduced motion they stay still.
 
-`node art/flags.mjs` cuts out the four flags at the top of the page, whose icons are sewn on, and writes `public/img/flags.webp`. `art/flags.png` was made with Nano Banana, using `art/logo.png` as a guide to the felt. `node art/egg.mjs` makes the egg flag, `art/flag-egg.png`, out of one of those.
+`node art/flags.mjs` cuts out the flags at the top of the page, whose icons are sewn on, and writes `public/img/flags.webp`. `art/flags.png` was made with Nano Banana, using `art/logo.png` as a guide to the felt. `node art/egg.mjs` makes the egg and GitHub flags, `art/flag-egg.png` and `art/flag-github.png`, out of one of those.
 
 The sound effects in `public/audio/fx/` come from `art/sounds.py` and the music from `art/music.py`, both made with ElevenLabs. `art/loop.py` cuts a tune so that it goes round without a seam.
 
